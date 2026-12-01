@@ -11,7 +11,7 @@
    Desktop Rail (Lucian #040)
    ======================================================== */
 .u040 {
-  --rw: 220px;
+  --rw: 72px;
   position: sticky;
   top: 0;
   height: 100vh;
@@ -22,6 +22,10 @@
   border-right: 1px solid var(--ux-line);
   transition: background-color .2s ease, border-color .2s ease;
   z-index: 40;
+}
+.u040:hover,
+.u040:focus-within {
+  --rw: 220px;
 }
 
 .u040-rail {
@@ -35,7 +39,7 @@
   overflow-x: hidden;
   scrollbar-width: none;
   -ms-overflow-style: none;
-  transition: background-color .2s ease;
+  transition: width .24s cubic-bezier(.22, 1, .36, 1), background-color .2s ease;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -99,7 +103,12 @@
   text-overflow: ellipsis;
   color: var(--ux-ink);
   display: block;
-  transition: color .2s ease;
+  opacity: 0;
+  transition: opacity .18s ease, color .2s ease;
+}
+.u040:hover .u040-name,
+.u040:focus-within .u040-name {
+  opacity: 1;
 }
 
 /* Focus Rail Indicator */
@@ -203,6 +212,12 @@
   min-width: 0;
   flex: 1;
   display: block;
+  opacity: 0;
+  transition: opacity .18s ease;
+}
+.u040:hover .u040-it span,
+.u040:focus-within .u040-it span {
+  opacity: 1;
 }
 
 /* Bottom Footer Area */
@@ -263,6 +278,12 @@
   min-width: 0;
   flex: 1;
   display: block;
+  opacity: 0;
+  transition: opacity .18s ease;
+}
+.u040:hover .u040-me-info,
+.u040:focus-within .u040-me-info {
+  opacity: 1;
 }
 
 .u040-me-name {

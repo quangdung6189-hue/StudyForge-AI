@@ -197,6 +197,13 @@ const cases: E2ECase[] = [
           await page.waitForTimeout(300);
           assert.equal(await page.locator('.u040-footer-tog').count(), 0);
           assert.equal(await page.locator('.u040-tog-header').count(), 0);
+          const collapsedWidth = await page.evaluate(() => {
+            const rail = document.querySelector('.u040-rail') as HTMLElement | null;
+            return rail ? Math.round(rail.getBoundingClientRect().width) : 0;
+          });
+          assert.ok(collapsedWidth > 0 && collapsedWidth <= 80, `Expected collapsed sidebar <=80px, got ${collapsedWidth}`);
+          await page.locator('.u040').hover();
+          await page.waitForTimeout(300);
           const dashMetrics = await page.evaluate(() => {
             const rail = document.querySelector('.u040-rail') as HTMLElement | null;
             const me = document.querySelector('.u040-me') as HTMLElement | null;
@@ -205,10 +212,10 @@ const cases: E2ECase[] = [
               railWidth: rail ? Math.round(rail.getBoundingClientRect().width) : 0,
               railScrollbarWidth: rail ? window.getComputedStyle(rail).scrollbarWidth : '',
               meVisible: me ? window.getComputedStyle(me).display !== 'none' : false,
-              allLabelsVisible: labels.length > 0 && labels.every(el => window.getComputedStyle(el).display !== 'none'),
+              allLabelsVisible: labels.length > 0 && labels.every(el => window.getComputedStyle(el).opacity === '1'),
             };
           });
-          assert.ok(dashMetrics.railWidth >= 200, `Expected sidebar width >=200px, got ${dashMetrics.railWidth}`);
+          assert.ok(dashMetrics.railWidth >= 200, `Expected hover-expanded sidebar width >=200px, got ${dashMetrics.railWidth}`);
           assert.equal(dashMetrics.railScrollbarWidth, 'none');
           assert.equal(dashMetrics.meVisible, true);
           assert.equal(dashMetrics.allLabelsVisible, true);

@@ -1277,17 +1277,25 @@ const cases: E2ECase[] = [
           await waitForHydration(page);
           assert.equal(await page.locator('.u040-footer-tog').count(), 0);
           assert.equal(await page.locator('.u040-tog-header').count(), 0);
+          const collapsedWidth = await page.evaluate(() => {
+            const rail = document.querySelector('.u040-rail') as HTMLElement | null;
+            return rail ? Math.round(rail.getBoundingClientRect().width) : 0;
+          });
+          assert.ok(collapsedWidth > 0 && collapsedWidth <= 80, `Expected collapsed desktop rail <= 80px, got ${collapsedWidth}`);
+
+          await page.locator('.u040').hover();
+          await page.waitForTimeout(300);
           const railCheck = await page.evaluate(() => {
             const rail = document.querySelector('.u040-rail') as HTMLElement | null;
             const nameEl = document.querySelector('.u040-name') as HTMLElement | null;
             return {
               railWidth: rail ? Math.round(rail.getBoundingClientRect().width) : 0,
-              nameVisible: nameEl ? window.getComputedStyle(nameEl).display !== 'none' : false,
+              nameVisible: nameEl ? window.getComputedStyle(nameEl).opacity === '1' : false,
               htmlScrollbarWidth: window.getComputedStyle(document.documentElement).scrollbarWidth,
               railScrollbarWidth: rail ? window.getComputedStyle(rail).scrollbarWidth : '',
             };
           });
-          assert.ok(railCheck.railWidth >= 200, `Expected expanded desktop rail >= 200px, got ${railCheck.railWidth}`);
+          assert.ok(railCheck.railWidth >= 200, `Expected hover-expanded desktop rail >= 200px, got ${railCheck.railWidth}`);
           assert.equal(railCheck.nameVisible, true);
           assert.equal(railCheck.htmlScrollbarWidth, 'none');
           assert.equal(railCheck.railScrollbarWidth, 'none');
