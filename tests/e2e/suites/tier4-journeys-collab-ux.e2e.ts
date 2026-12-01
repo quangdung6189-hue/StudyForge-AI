@@ -1151,6 +1151,60 @@ const cases: E2ECase[] = [
     },
   },
 
+  {
+    id: 'F9-T4-06',
+    feature: 'F9',
+    tier: 4,
+    milestoneTag: 'M5',
+    title: 'Desktop LucianAssistant custom bot logo & Key/BaseURL/Model settings save (masked) and reset',
+    async run(ctx: E2EContext) {
+      const user = await getSharedUser(ctx, 'assistant-config-user', 'student');
+
+      await ctx.browser.withPage(
+        { viewport: 'desktop', user: user.client },
+        async ({ page, tracker }) => {
+          await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
+          await waitForHydration(page);
+
+          // Launcher displays dedicated SVG bot logo
+          assert.equal((await page.locator('button.u215-ln svg').count()) >= 2, true);
+
+          await page.locator('button.u215-ln').click();
+          await page.locator('#studyforge-assistant').waitFor({ state: 'visible', timeout: 10_000 });
+          assert.equal(await page.locator('.u215-avatar-badge svg').count(), 1);
+
+          // Open Key / Base URL / Model settings drawer
+          await page.getByRole('button', { name: 'Cấu hình Key, Base URL và Model' }).click();
+          await page.locator('.u215-cfg').waitFor({ state: 'visible', timeout: 10_000 });
+
+          // Select OpenRouter preset & enter a custom key
+          await page.getByRole('button', { name: 'OpenRouter' }).click();
+          await page.getByRole('textbox', { name: 'API Key' }).fill('sk-or-v1-e2e-custom-5678');
+          await page.getByRole('button', { name: 'Lưu & Áp dụng' }).click();
+          await page.getByText('Đã lưu mã hóa an toàn trên máy chủ').waitFor({
+            state: 'visible',
+            timeout: 10_000,
+          });
+
+          // Verify masked key is shown and raw secret never leaked in DOM
+          const html = await page.locator('#studyforge-assistant').innerText();
+          assert.ok(html.includes('sk-o••••5678'));
+          assert.ok(!html.includes('sk-or-v1-e2e-custom-5678'));
+
+          // Reset back to default (.env)
+          await page.getByRole('button', { name: 'Dùng lại cấu hình mặc định (.env)' }).click();
+          await page.getByText('Đã chuyển về cấu hình mặc định (.env)').waitFor({
+            state: 'visible',
+            timeout: 10_000,
+          });
+
+          await ctx.browser.assertNoHorizontalOverflow(page);
+          ctx.browser.assertCleanRuntime(tracker);
+        },
+      );
+    },
+  },
+
   // ==================== F10: UI/UX, Responsive, A11y & 100x Gates (6) ====================
   {
     id: 'F10-T4-01',

@@ -22,7 +22,15 @@ export class AIGateway {
         body: JSON.stringify({ model: this.config.generateModel, stream: true, max_tokens: 1400, messages: [{ role: 'system', content: input.system }, ...input.messages.map(message => ({ role: message.role, content: message.images?.length ? [{ type: 'text', text: message.content }, ...message.images.map(url => ({ type: 'image_url', image_url: { url } }))] : message.content }))] }),
       });
     } catch { throw new AIGatewayError(timeout.aborted ? 'TIMEOUT' : 'UPSTREAM', 'Không kết nối được AI. Hãy thử lại.'); }
-    if (!response.ok || !response.body) throw new AIGatewayError('UPSTREAM', 'AI đang bận. Hãy thử lại sau.');
+    if (!response.ok || !response.body) {
+      if (response.status === 401 || response.status === 403) {
+        throw new AIGatewayError('UPSTREAM', 'API Key không hợp lệ hoặc bị từ chối. Hãy kiểm tra trong Cài đặt Model & Key.');
+      }
+      if (response.status === 404) {
+        throw new AIGatewayError('UPSTREAM', 'Không tìm thấy Model hoặc Base URL AI này.');
+      }
+      throw new AIGatewayError('UPSTREAM', 'AI đang bận. Hãy thử lại sau.');
+    }
     const reader = response.body.getReader(), decoder = new TextDecoder();
     let buffer = '', output = 0, finished = false;
     const parse = (frame: string) => {
