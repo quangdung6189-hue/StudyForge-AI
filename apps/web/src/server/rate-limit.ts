@@ -110,6 +110,22 @@ export async function enforceRateLimit(opts: {
     opts.rawBucketId ??
     createHash('sha256').update(`${opts.scope}:${opts.key}:${windowStart}`).digest('hex');
 
+  if (process.env.RATE_LIMIT_STORE === 'memory') {
+    const count = consumeMemoryBucket(bucketId, expiresAtMs);
+    if (count > opts.limit) {
+      const retryAfter = Math.max(1, Math.ceil((expiresAtMs - now) / 1000));
+      throw new RateLimitError(
+        opts.message ?? 'Quá nhiều yêu cầu. Vui lòng thử lại sau.',
+        retryAfter
+      );
+    }
+    return {
+      count,
+      remaining: Math.max(0, opts.limit - count),
+      resetAt: expiresAt,
+    };
+  }
+
   if (Math.random() < 0.02) {
     void db.rateLimitBucket?.deleteMany?.({ where: { expiresAt: { lte: new Date(now) } } }).catch(() => {});
   }

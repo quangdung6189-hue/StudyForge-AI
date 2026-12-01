@@ -399,11 +399,24 @@ describe('M1 Auth Recovery, Profile, RBAC & Rate Limiting', () => {
 
     // Fails closed in production on DB error
     vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('RATE_LIMIT_STORE', 'database');
     const upsertSpy = vi.spyOn(db.rateLimitBucket, 'upsert').mockRejectedValueOnce({ code: 'P2021', message: 'no such table' });
     try {
       await expect(enforceRateLimit({ scope: 'test:prod', key, limit: 5 })).rejects.toMatchObject({ code: 'P2021' });
     } finally {
       upsertSpy.mockRestore();
+    }
+
+    // Memory store enforces limit without touching DB
+    vi.stubEnv('RATE_LIMIT_STORE', 'memory');
+    const memKey = randomUUID();
+    const memSpy = vi.spyOn(db.rateLimitBucket, 'upsert');
+    try {
+      await enforceRateLimit({ scope: 'test:mem', key: memKey, limit: 1 });
+      await expect(enforceRateLimit({ scope: 'test:mem', key: memKey, limit: 1 })).rejects.toBeInstanceOf(RateLimitError);
+      expect(memSpy).not.toHaveBeenCalled();
+    } finally {
+      memSpy.mockRestore();
     }
   });
 
