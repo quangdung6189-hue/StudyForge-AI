@@ -67,26 +67,24 @@
   opacity: 1;
 }
 
-/* Scrim Backdrop (Opacity derived from gesture drag progress) */
+/* Lightweight Scrim Backdrop (Zero full-viewport backdrop-filter blur lag) */
 .assistant-scrim {
   position: fixed;
   inset: 0;
   z-index: 91;
-  background: rgba(11, 15, 25, 0.5);
-  backdrop-filter: blur(4px);
-  -webkit-backdrop-filter: blur(4px);
+  background: rgba(11, 15, 25, 0.36);
   border: 0;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.25s ease;
+  transition: opacity 0.16s ease-out;
 }
 
 .u215.is-open .assistant-scrim {
-  opacity: calc((1 - var(--assistant-drag-progress, 0)) * 1);
+  opacity: 1;
   pointer-events: auto;
 }
 
-/* Lucian #215 Chat Dialog Window */
+/* Lucian #215 Chat Dialog Window (GPU-composited slide+fade) */
 .u215-wg {
   position: fixed;
   right: 20px;
@@ -98,20 +96,19 @@
   flex-direction: column;
   border-radius: 26px;
   background: var(--ux-surface);
-  box-shadow: 0 0 0 1px var(--ux-line), 0 30px 60px -24px var(--ux-shadow-strong-c);
+  box-shadow: 0 0 0 1px var(--ux-line), 0 18px 40px -16px rgba(15, 23, 42, 0.24);
   overflow: hidden;
-  transform-origin: calc(100% - 28px) calc(100% + 68px);
-  transform: scale(0.8);
+  transform: translate3d(0, 14px, 0);
   opacity: 0;
   pointer-events: none;
-  transition: transform 0.2s var(--ux-ease-out), opacity 0.2s var(--ux-ease-out);
+  will-change: transform, opacity;
+  transition: transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease-out;
 }
 
 .u215.is-open .u215-wg {
-  transform: none;
+  transform: translate3d(0, 0, 0);
   opacity: 1;
   pointer-events: auto;
-  transition: transform 0.45s var(--ux-spring-pop), opacity 0.3s var(--ux-ease-out);
 }
 
 /* Lucian #215 Signature Header (Compact Brand Bar with Custom Bot Logo) */
@@ -804,276 +801,19 @@
   }
 
   .u215-ctx select,
-  .u215-ip textarea,
-  .u215-cfg-field input {
+  .u215-ip textarea {
     font-size: 16px;
   }
 
-  .u215-wh-icon-btn,
   .u215-wh-btn,
-  .u215-wh-close,
-  .u215-cfg-back,
-  .u215-preset-chip,
-  .u215-cfg-eye,
-  .u215-cfg-btn,
-  .u215-cfg-reset {
+  .u215-wh-close {
     min-height: 44px;
     min-width: 44px;
-  }
-
-  .u215-btn-label {
-    display: none;
   }
 
   .assistant-drag-handle {
     display: block;
   }
-}
-
-/* Assistant Key / Base URL / Model Settings Panel */
-.u215-cfg {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-  padding: 14px 16px 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.u215-cfg::-webkit-scrollbar,
-.u215-bash-pre::-webkit-scrollbar {
-  display: none;
-  width: 0;
-  height: 0;
-}
-
-.u215-cfg-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-}
-.u215-cfg-head h3 {
-  margin: 0;
-  font-size: 14px;
-  font-weight: 800;
-  color: var(--ux-ink);
-}
-.u215-cfg-head p {
-  margin: 3px 0 0;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--ux-ink-3);
-}
-
-.u215-cfg-back {
-  min-height: 34px;
-  padding: 6px 12px;
-  border-radius: 9px;
-  border: 1px solid var(--ux-line-2);
-  background: var(--ux-surface-2);
-  color: var(--ux-ink-2);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 650;
-  cursor: pointer;
-  flex: none;
-}
-.u215-cfg-back:hover {
-  background: var(--ux-surface-3);
-  color: var(--ux-ink);
-}
-
-.u215-cfg-presets {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.u215-preset-chip {
-  min-height: 32px;
-  padding: 4px 10px;
-  border-radius: 999px;
-  border: 1px solid var(--ux-line-2);
-  background: var(--ux-surface-2);
-  color: var(--ux-ink-2);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 650;
-  cursor: pointer;
-  transition: background-color 0.2s ease, border-color 0.2s ease, color 0.2s ease;
-}
-.u215-preset-chip:hover:not(:disabled),
-.u215-preset-chip.is-active {
-  background: var(--ux-accent-soft);
-  border-color: color-mix(in srgb, var(--ux-accent) 45%, transparent);
-  color: var(--ux-accent-text);
-}
-
-.u215-cfg-form {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.u215-cfg-field {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-.u215-cfg-field label {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--ux-ink-2);
-}
-.u215-cfg-masked {
-  font-weight: 500;
-  color: var(--ux-ink-3);
-}
-.u215-cfg-field input {
-  width: 100%;
-  min-height: 40px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--ux-line-2);
-  background: var(--ux-surface-2);
-  color: var(--ux-ink);
-  font: inherit;
-  font-size: 13px;
-  outline: none;
-}
-.u215-cfg-field input:focus {
-  border-color: var(--ux-accent);
-  background: var(--ux-surface);
-}
-
-.u215-cfg-key-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.u215-cfg-key-row input {
-  flex: 1;
-  min-width: 0;
-}
-.u215-cfg-eye {
-  min-height: 40px;
-  min-width: 52px;
-  padding: 0 10px;
-  border-radius: 10px;
-  border: 1px solid var(--ux-line-2);
-  background: var(--ux-surface-2);
-  color: var(--ux-ink-2);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 650;
-  cursor: pointer;
-}
-
-.u215-cfg-msg {
-  padding: 8px 10px;
-  border-radius: 10px;
-  font-size: 12px;
-  line-height: 1.45;
-  font-weight: 600;
-}
-.u215-cfg-msg.is-ok {
-  background: color-mix(in srgb, var(--ux-mint) 14%, transparent);
-  color: var(--ux-ink);
-  border: 1px solid color-mix(in srgb, var(--ux-mint) 35%, transparent);
-}
-.u215-cfg-msg.is-err {
-  background: rgba(239, 68, 68, 0.1);
-  color: var(--ux-danger);
-  border: 1px solid rgba(239, 68, 68, 0.25);
-}
-
-.u215-cfg-actions {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
-  margin-top: 2px;
-}
-.u215-cfg-btn {
-  min-height: 40px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  font: inherit;
-  font-size: 12.5px;
-  font-weight: 700;
-  cursor: pointer;
-}
-.u215-cfg-btn.ghost {
-  border: 1px solid var(--ux-line-2);
-  background: var(--ux-surface-2);
-  color: var(--ux-ink-2);
-}
-.u215-cfg-btn.ghost:hover:not(:disabled) {
-  background: var(--ux-surface-3);
-  color: var(--ux-ink);
-}
-.u215-cfg-btn.primary {
-  border: 0;
-  background: var(--ux-accent);
-  color: var(--ux-accent-ink);
-}
-.u215-cfg-btn.primary:hover:not(:disabled) {
-  background: var(--ux-accent-hover);
-}
-.u215-cfg-btn:disabled {
-  opacity: 0.45;
-  cursor: default;
-}
-
-.u215-cfg-reset {
-  min-height: 36px;
-  border: 1px dashed var(--ux-line-2);
-  border-radius: 10px;
-  background: transparent;
-  color: var(--ux-ink-3);
-  font: inherit;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.u215-cfg-reset:hover:not(:disabled) {
-  color: var(--ux-danger);
-  border-color: rgba(239, 68, 68, 0.4);
-}
-
-.u215-bash-guide {
-  margin-top: 4px;
-  padding: 10px 12px;
-  border-radius: 12px;
-  background: var(--ux-surface-2);
-  border: 1px solid var(--ux-line);
-  font-size: 12px;
-}
-.u215-bash-guide summary {
-  cursor: pointer;
-  font-weight: 700;
-  color: var(--ux-accent-text);
-}
-.u215-bash-note {
-  margin: 8px 0 6px;
-  color: var(--ux-ink-3);
-  line-height: 1.45;
-}
-.u215-bash-pre {
-  margin: 0 0 8px;
-  padding: 10px;
-  border-radius: 8px;
-  background: var(--ux-surface);
-  border: 1px solid var(--ux-line);
-  color: var(--ux-ink);
-  font-family: ui-monospace, Menlo, Consolas, monospace;
-  font-size: 11.5px;
-  line-height: 1.5;
-  overflow-x: auto;
-  scrollbar-width: none;
 }
 
 @media (prefers-reduced-motion: reduce) {

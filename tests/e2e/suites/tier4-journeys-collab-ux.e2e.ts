@@ -1156,7 +1156,7 @@ const cases: E2ECase[] = [
     feature: 'F9',
     tier: 4,
     milestoneTag: 'M5',
-    title: 'Desktop LucianAssistant custom bot logo & Key/BaseURL/Model settings save (masked) and reset',
+    title: 'Desktop LucianAssistant displays custom bot logo and hides internal model/key UI for security',
     async run(ctx: E2EContext) {
       const user = await getSharedUser(ctx, 'assistant-config-user', 'student');
 
@@ -1166,37 +1166,27 @@ const cases: E2ECase[] = [
           await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
           await waitForHydration(page);
 
-          // Launcher displays dedicated SVG bot logo
+          // Closed page renders zero #studyforge-assistant DOM overhead until opened
+          assert.equal(await page.locator('#studyforge-assistant').count(), 0);
           assert.equal((await page.locator('button.u215-ln svg').count()) >= 2, true);
 
           await page.locator('button.u215-ln').click();
           await page.locator('#studyforge-assistant').waitFor({ state: 'visible', timeout: 10_000 });
           assert.equal(await page.locator('.u215-avatar-badge svg').count(), 1);
 
-          // Open Key / Base URL / Model settings drawer
-          await page.getByRole('button', { name: 'Cấu hình Key, Base URL và Model' }).click();
-          await page.locator('.u215-cfg').waitFor({ state: 'visible', timeout: 10_000 });
-
-          // Select OpenRouter preset & enter a custom key
-          await page.getByRole('button', { name: 'OpenRouter' }).click();
-          await page.getByRole('textbox', { name: 'API Key' }).fill('sk-or-v1-e2e-custom-5678');
-          await page.getByRole('button', { name: 'Lưu & Áp dụng' }).click();
-          await page.getByText('Đã lưu mã hóa an toàn trên máy chủ').waitFor({
-            state: 'visible',
-            timeout: 10_000,
-          });
-
-          // Verify masked key is shown and raw secret never leaked in DOM
+          // Verify zero Model/Key button and zero internal model/system string exposure
+          assert.equal(await page.getByRole('button', { name: /Model|Key/i }).count(), 0);
           const html = await page.locator('#studyforge-assistant').innerText();
-          assert.ok(html.includes('sk-o••••5678'));
-          assert.ok(!html.includes('sk-or-v1-e2e-custom-5678'));
+          assert.ok(html.includes('Trợ lý StudyForge AI'));
+          assert.ok(!html.includes('ag/'));
+          assert.ok(!html.includes('Hệ thống ·'));
 
-          // Reset back to default (.env)
-          await page.getByRole('button', { name: 'Dùng lại cấu hình mặc định (.env)' }).click();
-          await page.getByText('Đã chuyển về cấu hình mặc định (.env)').waitFor({
-            state: 'visible',
-            timeout: 10_000,
+          // Verify lightweight scrim uses no expensive backdrop-filter blur
+          const scrimBlur = await page.locator('.assistant-scrim').evaluate((el) => {
+            const st = window.getComputedStyle(el);
+            return st.backdropFilter || 'none';
           });
+          assert.equal(scrimBlur, 'none');
 
           await ctx.browser.assertNoHorizontalOverflow(page);
           ctx.browser.assertCleanRuntime(tracker);

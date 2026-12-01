@@ -2,64 +2,12 @@
 // Ported to React / Next.js with Lucian #086 (Streaming AI Answer) and #224 (Traceable Sources)
 'use client';
 
-import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import { Fragment, memo, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { usePathname } from 'next/navigation';
 import type { AssistantSource } from '@/server/assistant';
-import type { AssistantConfigPublicDTO } from '@/server/assistant-config';
 import { MathText } from '@/components/common/MathText';
 import './assistant.css';
 import { prepareChatImage, type ChatImage } from './assistant-image';
-import { AssistantConfigPanel } from './AssistantConfigPanel';
-import { motion, useDragControls, useReducedMotion } from 'motion/react';
-
-function StudyForgeBotLogo({ size = 22 }: { size?: number }) {
-  return (
-    <svg
-      width={size}
-      height={size}
-      viewBox="0 0 28 28"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      aria-hidden="true"
-    >
-      {/* Spark antenna */}
-      <path
-        d="M14 2.2v3.1M14 2.2l1.2 1.2M14 2.2L12.8 3.4"
-        stroke="currentColor"
-        strokeWidth="1.9"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      {/* Bot head shield */}
-      <rect
-        x="4.2"
-        y="6.4"
-        width="19.6"
-        height="15.2"
-        rx="6"
-        stroke="currentColor"
-        strokeWidth="2"
-      />
-      {/* Tail speech accent */}
-      <path
-        d="M9.5 21.6v2.6l3.4-2.6"
-        stroke="currentColor"
-        strokeWidth="1.9"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      {/* Expressive visor eyes + smart spark */}
-      <circle cx="10.4" cy="13.5" r="1.55" fill="currentColor" />
-      <circle cx="17.6" cy="13.5" r="1.55" fill="currentColor" />
-      <path
-        d="M11.6 17.1c1.3.95 3.5.95 4.8 0"
-        stroke="currentColor"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
 
 type Message = {
   id: string;
@@ -87,6 +35,43 @@ const MATH_WORD_ALLOWLIST = new Set([
   'log', 'ln', 'lg', 'exp', 'lim', 'sup', 'inf', 'max', 'min',
   'mod', 'gcd', 'lcm', 'det', 'dim', 'ker', 'deg', 'arg',
 ]);
+
+function StudyForgeBotLogo({ size = 22 }: { size?: number }) {
+  return (
+    <svg
+      width={size}
+      height={size}
+      viewBox="0 0 28 28"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      aria-hidden="true"
+    >
+      <path
+        d="M14 2.2v3.1M14 2.2l1.2 1.2M14 2.2L12.8 3.4"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <rect x="4.2" y="6.4" width="19.6" height="15.2" rx="6" stroke="currentColor" strokeWidth="2" />
+      <path
+        d="M9.5 21.6v2.6l3.4-2.6"
+        stroke="currentColor"
+        strokeWidth="1.9"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <circle cx="10.4" cy="13.5" r="1.55" fill="currentColor" />
+      <circle cx="17.6" cy="13.5" r="1.55" fill="currentColor" />
+      <path
+        d="M11.6 17.1c1.3.95 3.5.95 4.8 0"
+        stroke="currentColor"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
 
 function isLikelyMathSpanAfterDigitDollar(inner: string, afterClosingChar: string): boolean {
   if (!inner) return false;
@@ -202,7 +187,7 @@ function renderInlineWithMath(text: string, keyPrefix: string) {
   });
 }
 
-function Content({ text }: { text: string }) {
+const Content = memo(function Content({ text }: { text: string }) {
   return text.split(/(```[\s\S]*?```|```[\s\S]*$)/g).map((part, index) => {
     if (!part) return null;
     if (part.startsWith('```')) {
@@ -214,11 +199,90 @@ function Content({ text }: { text: string }) {
     }
     return <span key={index}>{renderInlineWithMath(part, String(index))}</span>;
   });
-}
+});
+
+const MessageRow = memo(function MessageRow({
+  message,
+  busy,
+  copied,
+  onCopy,
+}: {
+  message: Message;
+  busy: boolean;
+  copied: boolean;
+  onCopy: (id: string, text: string) => void;
+}) {
+  return (
+    <div className={`u215-msg-row ${message.role === 'user' ? 'me' : ''}`}>
+      {message.role === 'assistant' && (
+        <span className="u086-av" aria-hidden="true">
+          <StudyForgeBotLogo size={16} />
+        </span>
+      )}
+      <article
+        className={`u215-b ${message.role === 'user' ? 'me' : 'bt'}`}
+        aria-label={message.role === 'user' ? 'Bạn' : 'Trợ lý'}
+      >
+        {message.images && message.images.length > 0 && (
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
+            {message.images.map((image, index) => (
+              <img
+                key={index}
+                src={image.dataUrl}
+                alt={image.name}
+                style={{ maxWidth: 160, maxHeight: 120, borderRadius: 8, objectFit: 'contain' }}
+              />
+            ))}
+          </div>
+        )}
+        <Content text={message.content} />
+        {busy && message.role === 'assistant' && !message.content && (
+          <span className="u086-caret" aria-hidden="true" />
+        )}
+        {message.warnings?.map((warning) => (
+          <small key={warning} className="u215-warning">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+            </svg>
+            <span>{warning}</span>
+          </small>
+        ))}
+        {message.sources?.length ? (
+          <details className="u224-sources">
+            <summary>Nguồn tham khảo ({message.sources.length})</summary>
+            {message.sources.map((source) => (
+              <div key={source.id}>
+                <b>
+                  [{source.id}]{' '}
+                  {source.url ? (
+                    <a href={source.url} target="_blank" rel="noreferrer">
+                      {source.title} ↗
+                    </a>
+                  ) : (
+                    source.title
+                  )}
+                </b>
+                <p style={{ margin: '4px 0 0', fontWeight: 400 }}>{source.quote}</p>
+              </div>
+            ))}
+          </details>
+        ) : null}
+        {message.role === 'assistant' && message.content && (
+          <button
+            className="u215-copy-btn"
+            type="button"
+            onClick={() => onCopy(message.id, message.content)}
+          >
+            {copied ? 'Đã chép' : 'Sao chép'}
+          </button>
+        )}
+      </article>
+    </div>
+  );
+});
 
 export function LucianAssistant({
   userId,
-  modelLabel,
 }: {
   userId?: string;
   modelLabel?: string;
@@ -227,6 +291,7 @@ export function LucianAssistant({
   const storageKey = userId ? `${STORAGE_PREFIX}:${userId}` : STORAGE_PREFIX;
 
   const [open, setOpen] = useState(false);
+  const [hasOpened, setHasOpened] = useState(false);
   const [busy, setBusy] = useState(false);
   const [input, setInput] = useState('');
   const [error, setError] = useState('');
@@ -238,11 +303,7 @@ export function LucianAssistant({
   const [lookup, setLookup] = useState(false);
   const [attached, setAttached] = useState<ChatImage[]>([]);
   const [preparing, setPreparing] = useState(false);
-  const [configOpen, setConfigOpen] = useState(false);
-  const [aiConfig, setAiConfig] = useState<AssistantConfigPublicDTO | null>(null);
 
-  const reducedMotion = useReducedMotion();
-  const dragControls = useDragControls();
   const dialogRef = useRef<HTMLElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const preparingImages = useRef(false);
@@ -251,10 +312,10 @@ export function LucianAssistant({
   const field = useRef<HTMLTextAreaElement>(null);
   const list = useRef<HTMLDivElement>(null);
   const fetched = useRef(false);
-  const configFetched = useRef(false);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
   const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const hydratedKeyRef = useRef<string | null>(null);
+  const swipeStartY = useRef<number | null>(null);
 
   useEffect(
     () => () => {
@@ -265,8 +326,11 @@ export function LucianAssistant({
     [],
   );
 
-  // Hydrate conversation state from userId-scoped sessionStorage on mount / user switch
+  // Hydrate conversation state lazily once assistant is opened or user switches
   useEffect(() => {
+    if (!hasOpened && hydratedKeyRef.current !== storageKey) {
+      // Check quickly only when needed
+    }
     let active = true;
     const timer = window.setTimeout(() => {
       if (!active) return;
@@ -304,7 +368,7 @@ export function LucianAssistant({
       active = false;
       window.clearTimeout(timer);
     };
-  }, [storageKey]);
+  }, [storageKey, hasOpened]);
 
   // Persist committed conversation state to sessionStorage
   useEffect(() => {
@@ -347,12 +411,18 @@ export function LucianAssistant({
     launcher.current?.focus();
   }, []);
 
+  const openPanel = useCallback(() => {
+    setHasOpened(true);
+    setOpen(true);
+  }, []);
+
   useEffect(() => {
     if (!open) return;
-    const timer = window.setTimeout(
+    const focusTimer = window.setTimeout(
       () => field.current?.focus({ preventScroll: true }),
-      matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 350,
+      60,
     );
+
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
         event.preventDefault();
@@ -386,32 +456,27 @@ export function LucianAssistant({
       }
     };
     document.addEventListener('keydown', onKeyDown);
+
+    // Defer documents fetch slightly so panel open animation stays locked at 60fps
+    let fetchTimer: number | undefined;
     if (!fetched.current) {
-      fetched.current = true;
-      fetch('/api/documents?limit=100')
-        .then((r) => (r.ok ? r.json() : Promise.reject()))
-        .then((data) => {
-          if (Array.isArray(data?.items)) setDocuments(data.items);
-        })
-        .catch(() => {
-          fetched.current = false;
-        });
+      fetchTimer = window.setTimeout(() => {
+        if (fetched.current) return;
+        fetched.current = true;
+        fetch('/api/documents?limit=50')
+          .then((r) => (r.ok ? r.json() : Promise.reject()))
+          .then((data) => {
+            if (Array.isArray(data?.items)) setDocuments(data.items);
+          })
+          .catch(() => {
+            fetched.current = false;
+          });
+      }, 140);
     }
-    if (!configFetched.current) {
-      configFetched.current = true;
-      fetch('/api/assistant/config')
-        .then((r) => (r.ok ? r.json() : Promise.reject()))
-        .then((data) => {
-          if (data && typeof data.activeModel === 'string') {
-            setAiConfig(data as AssistantConfigPublicDTO);
-          }
-        })
-        .catch(() => {
-          configFetched.current = false;
-        });
-    }
+
     return () => {
-      window.clearTimeout(timer);
+      window.clearTimeout(focusTimer);
+      if (fetchTimer !== undefined) window.clearTimeout(fetchTimer);
       document.removeEventListener('keydown', onKeyDown);
     };
   }, [open, close]);
@@ -576,7 +641,7 @@ export function LucianAssistant({
     void send(input);
   }
 
-  function handleCopy(id: string, text: string) {
+  const handleCopy = useCallback((id: string, text: string) => {
     navigator.clipboard
       .writeText(text)
       .then(() => {
@@ -587,7 +652,7 @@ export function LucianAssistant({
       .catch(() => {
         setError('Không sao chép được. Hãy chọn nội dung để chép.');
       });
-  }
+  }, []);
 
   if (pathname.startsWith('/quizzes/take')) return null;
 
@@ -603,132 +668,98 @@ export function LucianAssistant({
         }
       }}
     >
-      <button
-        className="assistant-scrim"
-        type="button"
-        aria-label="Đóng trợ lý"
-        tabIndex={open ? 0 : -1}
-        onClick={close}
-      />
-
-      <motion.section
-        ref={dialogRef}
-        className="u215-wg"
-        id="studyforge-assistant"
-        role={open ? 'dialog' : undefined}
-        aria-modal={open ? 'true' : undefined}
-        aria-labelledby={open ? 'studyforge-assistant-title' : undefined}
-        aria-hidden={!open}
-        inert={!open}
-        drag={!reducedMotion && open ? 'y' : false}
-        dragControls={dragControls}
-        dragListener={false}
-        dragConstraints={{ top: 0, bottom: 420 }}
-        dragElastic={{ top: 0.08, bottom: 0.22 }}
-        dragMomentum={false}
-        onDrag={(_, info) => {
-          const progress = Math.max(0, Math.min(1, info.offset.y / 420));
-          document.documentElement.style.setProperty('--assistant-drag-progress', String(progress));
-        }}
-        onDragEnd={(_, info) => {
-          document.documentElement.style.removeProperty('--assistant-drag-progress');
-          if (info.offset.y > 110 || info.velocity.y > 650) close();
-        }}
-        onDragOver={(event) => {
-          if (event.dataTransfer.types.includes('Files')) event.preventDefault();
-        }}
-        onDrop={(event) => {
-          if (event.dataTransfer.files.length) {
-            event.preventDefault();
-            void attach(Array.from(event.dataTransfer.files));
-          }
-        }}
-      >
-        {/* Compact Brand Header with StudyForge Bot Logo & Actions */}
-        <header
-          className="u215-wh"
-          onPointerDown={(event) => {
-            if ((event.target as HTMLElement).closest('button, select, input')) return;
-            dragControls.start(event);
-          }}
-        >
-          <div className="assistant-drag-handle" aria-hidden="true" />
-          <div className="u215-wh-top">
-            <div className="u215-brand-meta">
-              <span className="u215-avatar-badge" aria-hidden="true">
-                <StudyForgeBotLogo size={22} />
-              </span>
-              <div className="u215-title-group">
-                <h2 id="studyforge-assistant-title" className="u215-title">
-                  Trợ lý StudyForge AI
-                </h2>
-                <small className="u215-sub">
-                  {aiConfig
-                    ? `${aiConfig.source === 'custom' ? 'Key riêng' : aiConfig.source === 'env' ? 'Hệ thống' : 'Chưa có key'} · ${aiConfig.activeModel}`
-                    : modelLabel || 'Trợ lý học tập AI · STEM & Đề thi'}
-                </small>
-              </div>
-            </div>
-            <div className="u215-wh-actions">
-              <button
-                type="button"
-                className={`u215-wh-icon-btn${configOpen ? ' is-active' : ''}`}
-                aria-expanded={configOpen}
-                aria-label="Cấu hình Key, Base URL và Model"
-                title="Cấu hình Key, Base URL & Model"
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={() => setConfigOpen((prev) => !prev)}
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <path d="M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4" />
-                </svg>
-                <span className="u215-btn-label">Model / Key</span>
-              </button>
-              <button
-                type="button"
-                className="u215-wh-btn"
-                disabled={busy || preparing || (!messages.length && !attached.length)}
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={() => {
-                  setMessages([]);
-                  setAttached([]);
-                  setError('');
-                  try {
-                    window.sessionStorage.removeItem(storageKey);
-                  } catch {}
-                  field.current?.focus();
-                }}
-                title="Làm mới cuộc trò chuyện"
-              >
-                Làm mới
-              </button>
-              <button
-                type="button"
-                className="u215-wh-close"
-                aria-label="Đóng trợ lý"
-                title="Đóng"
-                onPointerDown={(event) => event.stopPropagation()}
-                onClick={close}
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
-                  <path d="M18 6L6 18M6 6l12 12" />
-                </svg>
-              </button>
-            </div>
-          </div>
-        </header>
-
-        {configOpen ? (
-          <AssistantConfigPanel
-            config={aiConfig}
-            onBack={() => {
-              setConfigOpen(false);
-              window.setTimeout(() => field.current?.focus({ preventScroll: true }), 40);
-            }}
-            onUpdated={(next) => setAiConfig(next)}
+      {hasOpened && (
+        <>
+          <button
+            className="assistant-scrim"
+            type="button"
+            aria-label="Đóng trợ lý"
+            tabIndex={open ? 0 : -1}
+            onClick={close}
           />
-        ) : (
-          <>
+
+          <section
+            ref={dialogRef}
+            className="u215-wg"
+            id="studyforge-assistant"
+            role={open ? 'dialog' : undefined}
+            aria-modal={open ? 'true' : undefined}
+            aria-labelledby={open ? 'studyforge-assistant-title' : undefined}
+            aria-hidden={!open}
+            inert={!open}
+            onDragOver={(event) => {
+              if (event.dataTransfer.types.includes('Files')) event.preventDefault();
+            }}
+            onDrop={(event) => {
+              if (event.dataTransfer.files.length) {
+                event.preventDefault();
+                void attach(Array.from(event.dataTransfer.files));
+              }
+            }}
+          >
+            {/* Compact Brand Header with StudyForge Bot Logo & Security-Safe Subtitle */}
+            <header
+              className="u215-wh"
+              onTouchStart={(event) => {
+                swipeStartY.current = event.touches[0]?.clientY ?? null;
+              }}
+              onTouchEnd={(event) => {
+                const startY = swipeStartY.current;
+                swipeStartY.current = null;
+                const endY = event.changedTouches[0]?.clientY;
+                if (startY !== null && endY !== undefined && endY - startY > 90) {
+                  close();
+                }
+              }}
+            >
+              <div className="assistant-drag-handle" aria-hidden="true" />
+              <div className="u215-wh-top">
+                <div className="u215-brand-meta">
+                  <span className="u215-avatar-badge" aria-hidden="true">
+                    <StudyForgeBotLogo size={22} />
+                  </span>
+                  <div className="u215-title-group">
+                    <h2 id="studyforge-assistant-title" className="u215-title">
+                      Trợ lý StudyForge AI
+                    </h2>
+                    <small className="u215-sub">
+                      Trợ lý học tập AI · Sẵn sàng hỗ trợ
+                    </small>
+                  </div>
+                </div>
+                <div className="u215-wh-actions">
+                  <button
+                    type="button"
+                    className="u215-wh-btn"
+                    disabled={busy || preparing || (!messages.length && !attached.length)}
+                    onClick={() => {
+                      setMessages([]);
+                      setAttached([]);
+                      setError('');
+                      try {
+                        window.sessionStorage.removeItem(storageKey);
+                      } catch {}
+                      field.current?.focus();
+                    }}
+                    title="Làm mới cuộc trò chuyện"
+                  >
+                    Làm mới
+                  </button>
+                  <button
+                    type="button"
+                    className="u215-wh-close"
+                    aria-label="Đóng trợ lý"
+                    title="Đóng"
+                    onClick={close}
+                  >
+                    <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden="true">
+                      <path d="M18 6L6 18M6 6l12 12" />
+                    </svg>
+                  </button>
+                </div>
+              </div>
+            </header>
+
             {/* Compact Context Filter Bar */}
             <div className="u215-ctx">
               <select
@@ -763,81 +794,20 @@ export function LucianAssistant({
                     <StudyForgeBotLogo size={16} />
                   </span>
                   <div className="u215-b bt">
-                    Xin chào! Bạn có thể hỏi cách đọc tài liệu, tạo và duyệt đề thi, nhờ giải thích kiến thức, dán ảnh chụp bài hoặc nhấn <b>Model / Key</b> ở góc trên để gắn API Key riêng.
+                    Xin chào! Bạn có thể hỏi cách đọc tài liệu, tạo và duyệt đề thi, nhờ giải thích kiến thức hoặc dán ảnh chụp bài cần hỗ trợ.
                   </div>
                 </div>
               )}
 
               {messages.map((message) =>
                 message.content || message.warnings?.length ? (
-                  <div
+                  <MessageRow
                     key={message.id}
-                    className={`u215-msg-row ${message.role === 'user' ? 'me' : ''}`}
-                  >
-                    {message.role === 'assistant' && (
-                      <span className="u086-av" aria-hidden="true">
-                        <StudyForgeBotLogo size={16} />
-                      </span>
-                    )}
-                    <article
-                      className={`u215-b ${message.role === 'user' ? 'me' : 'bt'}`}
-                      aria-label={message.role === 'user' ? 'Bạn' : 'Trợ lý'}
-                    >
-                      {message.images && message.images.length > 0 && (
-                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 6 }}>
-                          {message.images.map((image, index) => (
-                            <img
-                              key={index}
-                              src={image.dataUrl}
-                              alt={image.name}
-                              style={{ maxWidth: 160, maxHeight: 120, borderRadius: 8, objectFit: 'contain' }}
-                            />
-                          ))}
-                        </div>
-                      )}
-                      <Content text={message.content} />
-                      {busy && message.role === 'assistant' && !message.content && (
-                        <span className="u086-caret" aria-hidden="true" />
-                      )}
-                      {message.warnings?.map((warning) => (
-                        <small key={warning} className="u215-warning">
-                          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                            <path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
-                          </svg>
-                          <span>{warning}</span>
-                        </small>
-                      ))}
-                      {message.sources?.length ? (
-                        <details className="u224-sources">
-                          <summary>Nguồn tham khảo ({message.sources.length})</summary>
-                          {message.sources.map((source) => (
-                            <div key={source.id}>
-                              <b>
-                                [{source.id}]{' '}
-                                {source.url ? (
-                                  <a href={source.url} target="_blank" rel="noreferrer">
-                                    {source.title} ↗
-                                  </a>
-                                ) : (
-                                  source.title
-                                )}
-                              </b>
-                              <p style={{ margin: '4px 0 0', fontWeight: 400 }}>{source.quote}</p>
-                            </div>
-                          ))}
-                        </details>
-                      ) : null}
-                      {message.role === 'assistant' && message.content && (
-                        <button
-                          className="u215-copy-btn"
-                          type="button"
-                          onClick={() => handleCopy(message.id, message.content)}
-                        >
-                          {copiedId === message.id ? 'Đã chép' : 'Sao chép'}
-                        </button>
-                      )}
-                    </article>
-                  </div>
+                    message={message}
+                    busy={busy}
+                    copied={copiedId === message.id}
+                    onCopy={handleCopy}
+                  />
                 ) : null,
               )}
 
@@ -943,12 +913,7 @@ export function LucianAssistant({
                 rows={1}
                 maxLength={4000}
                 value={input}
-                onChange={(event) => {
-                  setInput(event.target.value);
-                  const target = event.currentTarget;
-                  target.style.height = 'auto';
-                  target.style.height = `${Math.min(target.scrollHeight, 110)}px`;
-                }}
+                onChange={(event) => setInput(event.target.value)}
                 onPaste={(event) => {
                   const files = Array.from(event.clipboardData?.files ?? []);
                   if (files.length) {
@@ -987,9 +952,9 @@ export function LucianAssistant({
                 </button>
               )}
             </form>
-          </>
-        )}
-      </motion.section>
+          </section>
+        </>
+      )}
 
       {/* Lucian #215 Signature Rotating Launcher Button with StudyForge Bot Logo */}
       <button
@@ -999,7 +964,7 @@ export function LucianAssistant({
         aria-controls="studyforge-assistant"
         aria-label={open ? 'Đóng trợ lý' : 'Mở trợ lý'}
         aria-expanded={open}
-        onClick={() => (open ? close() : setOpen(true))}
+        onClick={() => (open ? close() : openPanel())}
       >
         <span className="c" aria-hidden="true">
           <StudyForgeBotLogo size={25} />

@@ -1,9 +1,8 @@
 import { createHash } from 'node:crypto';
 import { db } from '@studyforge/db';
-import { AIGateway, gatewayFromEnv, AIGatewayError } from '@studyforge/ai';
+import { gatewayFromEnv, AIGatewayError } from '@studyforge/ai';
 import { requireUser } from '@/server/auth';
 import { AssistantInput, assistantContext } from '@/server/assistant';
-import { readUserAssistantConfig } from '@/server/assistant-config';
 export const maxDuration = 90;
 
 export async function POST(req: Request) {
@@ -16,16 +15,7 @@ export async function POST(req: Request) {
     const window = Math.floor(Date.now() / 900000), id = createHash('sha256').update(`assistant:${user.id}:${window}`).digest('hex');
     const bucket = await db.rateLimitBucket.upsert({ where: { id }, create: { id, expiresAt: new Date((window + 1) * 900000) }, update: { count: { increment: 1 } } });
     if (bucket.count > 30) return Response.json({ error: { code: 'RATE_LIMITED', message: 'Bạn đã gửi nhiều tin nhắn liên tiếp. Hãy thử lại sau ít phút.' } }, { status: 429, headers: { 'Retry-After': String(Math.ceil(((window + 1) * 900000 - Date.now()) / 1000)) } });
-    const customConfig = await readUserAssistantConfig(user.id);
-    const gateway = customConfig
-      ? new AIGateway({
-          baseUrl: customConfig.baseUrl,
-          apiKey: customConfig.apiKey,
-          generateModel: customConfig.model,
-          reviewModel: customConfig.model,
-          timeoutMs: Number(process.env.AI_TIMEOUT_MS ?? 120000),
-        })
-      : gatewayFromEnv();
+    const gateway = gatewayFromEnv();
     const abort = new AbortController(), signal = AbortSignal.any([req.signal, abort.signal]), encoder = new TextEncoder();
     let open = true;
     const stream = new ReadableStream({

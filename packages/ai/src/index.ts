@@ -23,12 +23,6 @@ export class AIGateway {
       });
     } catch { throw new AIGatewayError(timeout.aborted ? 'TIMEOUT' : 'UPSTREAM', 'Không kết nối được AI. Hãy thử lại.'); }
     if (!response.ok || !response.body) {
-      if (response.status === 401 || response.status === 403) {
-        throw new AIGatewayError('UPSTREAM', 'API Key không hợp lệ hoặc bị từ chối. Hãy kiểm tra trong Cài đặt Model & Key.');
-      }
-      if (response.status === 404) {
-        throw new AIGatewayError('UPSTREAM', 'Không tìm thấy Model hoặc Base URL AI này.');
-      }
       throw new AIGatewayError('UPSTREAM', 'AI đang bận. Hãy thử lại sau.');
     }
     const reader = response.body.getReader(), decoder = new TextDecoder();
