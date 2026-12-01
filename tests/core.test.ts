@@ -7,6 +7,7 @@ import {
   studentQuestions,
   decodeAnswers,
   grade,
+  applyOverrides,
   assertCitations,
   chunkText,
 } from '@studyforge/core';
@@ -130,5 +131,174 @@ describe('StudyForge Core Logic', () => {
     const chunks = chunkText(sampleText, 50, 10);
     expect(chunks.length).toBeGreaterThanOrEqual(2);
     expect(chunks[0].content).toContain('Đoạn một');
+  });
+
+  it('respects shuffleQuestions=false and shuffleOptions=false while keeping ordering/matching safe', () => {
+    const baseRef = [{ chunkId: 'c0000000-0000-0000-0000-000000000001', quote: 'Nguồn chuẩn' }];
+    const q1: FullQuestionDTO = {
+      id: 'q1',
+      type: 'single',
+      stem: 'Câu 1',
+      options: [
+        { id: 'q1-a', text: 'A1' },
+        { id: 'q1-b', text: 'B1' },
+        { id: 'q1-c', text: 'C1' },
+        { id: 'q1-d', text: 'D1' },
+      ],
+      correctOptionIds: ['q1-a'],
+      acceptedAnswers: [],
+      explanation: 'Giải thích 1',
+      points: 2,
+      difficulty: 'recognition',
+      topic: 'Chung',
+      answerOrigin: 'document',
+      sourceRefs: baseRef,
+      reviewed: true,
+    };
+    const q2: FullQuestionDTO = {
+      id: 'q2',
+      type: 'multiple',
+      stem: 'Câu 2',
+      options: [
+        { id: 'q2-a', text: 'M1' },
+        { id: 'q2-b', text: 'M2' },
+        { id: 'q2-c', text: 'M3' },
+        { id: 'q2-d', text: 'M4' },
+      ],
+      correctOptionIds: ['q2-a', 'q2-b'],
+      acceptedAnswers: [],
+      explanation: 'Giải thích 2',
+      points: 2,
+      difficulty: 'comprehension',
+      topic: 'Chung',
+      answerOrigin: 'document',
+      sourceRefs: baseRef,
+      reviewed: true,
+    };
+    const q3: FullQuestionDTO = {
+      id: 'q3',
+      type: 'ordering',
+      stem: 'Câu 3 sắp xếp',
+      options: [
+        { id: 'o-1', text: 'Bước 1' },
+        { id: 'o-2', text: 'Bước 2' },
+        { id: 'o-3', text: 'Bước 3' },
+      ],
+      correctOptionIds: ['o-1', 'o-2', 'o-3'],
+      acceptedAnswers: [],
+      explanation: 'Giải thích 3',
+      points: 2,
+      difficulty: 'application',
+      topic: 'Chung',
+      answerOrigin: 'teacher',
+      sourceRefs: baseRef,
+      reviewed: true,
+    };
+    const q4: FullQuestionDTO = {
+      id: 'q4',
+      type: 'matching',
+      stem: 'Câu 4 ghép cặp',
+      options: [
+        { id: 'l-1', text: 'Việt Nam' },
+        { id: 'r-1', text: 'Hà Nội' },
+        { id: 'l-2', text: 'Nhật Bản' },
+        { id: 'r-2', text: 'Tokyo' },
+      ],
+      correctOptionIds: [],
+      pairs: [
+        { leftId: 'l-1', rightId: 'r-1' },
+        { leftId: 'l-2', rightId: 'r-2' },
+      ],
+      acceptedAnswers: [],
+      explanation: 'Giải thích 4',
+      points: 4,
+      difficulty: 'comprehension',
+      topic: 'Chung',
+      answerOrigin: 'teacher',
+      sourceRefs: baseRef,
+      reviewed: true,
+    };
+
+    const snapshot: QuizSnapshot = {
+      title: 'Đề thứ tự cố định',
+      description: '',
+      durationMinutes: 20,
+      deadline: null,
+      allowReview: true,
+      questions: [q1, q2, q3, q4],
+    };
+
+    const seed = 'unshuffled-test-seed';
+    const sq = studentQuestions(snapshot, seed, {
+      shuffleQuestions: false,
+      shuffleOptions: false,
+    });
+
+    expect(sq.map(q => q.stem)).toEqual(['Câu 1', 'Câu 2', 'Câu 3 sắp xếp', 'Câu 4 ghép cặp']);
+    expect(sq[0].options.map(o => o.text)).toEqual(['A1', 'B1', 'C1', 'D1']);
+    expect(sq[1].options.map(o => o.text)).toEqual(['M1', 'M2', 'M3', 'M4']);
+    // Ordering and matching right-column must still shuffle away so keys never leak
+    expect(sq[2].options.map(o => o.text)).not.toEqual(['Bước 1', 'Bước 2', 'Bước 3']);
+    expect(sq[3].options.slice(2).map(o => o.text)).not.toEqual(['Hà Nội', 'Tokyo']);
+    // IDs remain masked
+    expect(sq[0].id).not.toBe('q1');
+    expect(sq[0].options[0].id).not.toBe('q1-a');
+
+    const decoded = decodeAnswers(snapshot, seed, {
+      [sq[0].id]: [sq[0].options[0].id],
+    });
+    expect(decoded.q1).toEqual(['q1-a']);
+  });
+
+  it('applies custom passingScore threshold in grade and applyOverrides', () => {
+    const baseRef = [{ chunkId: 'c1', quote: 'Trích dẫn' }];
+    const questions: FullQuestionDTO[] = [
+      {
+        id: 'q1',
+        type: 'single',
+        stem: 'Câu 1',
+        options: [{ id: 'a1', text: 'Đúng' }, { id: 'b1', text: 'Sai' }],
+        correctOptionIds: ['a1'],
+        acceptedAnswers: [],
+        explanation: 'E1',
+        points: 7,
+        difficulty: 'recognition',
+        topic: 'T',
+        answerOrigin: 'teacher',
+        sourceRefs: baseRef,
+        reviewed: true,
+      },
+      {
+        id: 'q2',
+        type: 'short',
+        stem: 'Câu 2',
+        options: [],
+        correctOptionIds: [],
+        acceptedAnswers: ['Oxy'],
+        explanation: 'E2',
+        points: 3,
+        difficulty: 'recognition',
+        topic: 'T',
+        answerOrigin: 'teacher',
+        sourceRefs: baseRef,
+        reviewed: true,
+      },
+    ];
+
+    const resAt80 = grade(questions, { q1: ['a1'], q2: ['Sai'] }, 80);
+    expect(resAt80.score).toBe(7);
+    expect(resAt80.totalPoints).toBe(10);
+    expect(resAt80.passed).toBe(false);
+
+    const resAt70 = grade(questions, { q1: ['a1'], q2: ['Sai'] }, 70);
+    expect(resAt70.passed).toBe(true);
+
+    const overridden = applyOverrides(
+      resAt80.details,
+      [{ questionId: 'q2', points: 1, feedback: 'Đạt ý phụ' }],
+      80,
+    );
+    expect(overridden.score).toBe(8);
+    expect(overridden.passed).toBe(true);
   });
 });

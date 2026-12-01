@@ -20,8 +20,8 @@ export function createTempDir(): string {
 }
 
 export function getE2eAuthRateLimit(): number {
-  const raw = Number(process.env.E2E_AUTH_RATE_LIMIT ?? '60');
-  if (!Number.isFinite(raw) || raw < 1) return 60;
+  const raw = Number(process.env.E2E_AUTH_RATE_LIMIT ?? '120');
+  if (!Number.isFinite(raw) || raw < 1) return 120;
   return Math.min(1000, Math.floor(raw));
 }
 

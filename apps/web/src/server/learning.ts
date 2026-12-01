@@ -6,6 +6,7 @@ import { gatewayFromEnv } from '@studyforge/ai';
 import type { AnswerMap, AttemptGradedResultDTO, FullQuestionDTO, QuizSnapshot, UserDTO } from '@studyforge/contracts';
 import { DalError, toQuestionDTO } from './data-access';
 import { isPracticeQuiz, practiceFeedback } from './practice';
+import { parseQuizSettings } from './quiz-settings';
 import { analyzeDocument } from './question-sections';
 import { saveQuiz } from './quiz-save';
 import { validateAudioMagicBytes } from '@/lib/file-signatures';
@@ -60,9 +61,16 @@ export async function checkPracticeAnswer(userId: string, attemptId: string, que
       throw new DalError('EXPIRED', 'Thời gian làm bài đã kết thúc');
     }
 
+    const quizSettings = parseQuizSettings(attempt.quiz.description);
     const existing = await tx.attemptAnswer.findUnique({ where: { attemptId_questionId: { attemptId, questionId } } });
-    if (existing?.checkedAt) return practiceFeedback(snapshot, attempt.seed, questionId, existing.values as string[]);
-    const feedback = practiceFeedback(snapshot, attempt.seed, questionId, values); // validates ids before saving
+    if (existing?.checkedAt) {
+      return practiceFeedback(snapshot, attempt.seed, questionId, existing.values as string[], {
+        showExplanation: quizSettings.showInstantExplanation,
+      });
+    }
+    const feedback = practiceFeedback(snapshot, attempt.seed, questionId, values, {
+      showExplanation: quizSettings.showInstantExplanation,
+    }); // validates ids before saving
     await tx.attemptAnswer.upsert({
       where: { attemptId_questionId: { attemptId, questionId } },
       create: { attemptId, questionId, values, savedAt: now, checkedAt: now },
@@ -117,7 +125,7 @@ export async function getAttemptHistoryDetail(userId: string, idOrAttemptId: str
     },
     orderBy: { submittedAt: 'desc' },
     include: {
-      quiz: { select: { id: true, title: true, shareCode: true, allowReview: true } },
+      quiz: { select: { id: true, title: true, shareCode: true, allowReview: true, description: true } },
       overrides: true,
     },
   });
@@ -134,9 +142,10 @@ export async function getAttemptHistoryDetail(userId: string, idOrAttemptId: str
   const gradedMap = new Map((rawResult.questions ?? []).map(q => [q.questionId, q]));
   const overrideMap = new Map(record.overrides.map(o => [o.questionId, o]));
   const allowReview = record.quiz.allowReview;
+  const shuffleQuestions = parseQuizSettings(record.quiz.description).shuffleQuestions;
 
   const orderedSnapshot = snapshot
-    ? attempt?.seed
+    ? shuffleQuestions && attempt?.seed
       ? seededShuffle(snapshot.questions, `${attempt.seed}:questions`)
       : snapshot.questions
     : [];
@@ -550,7 +559,7 @@ export async function gradingQueue(
 async function gradingContext(ownerId: string, recordId: string, questionId: string, quizId?: string) {
   const record = await db.attemptRecord.findFirst({
     where: { id: recordId, ...(quizId ? { quizId } : {}), quiz: { ownerId } },
-    include: { overrides: true },
+    include: { overrides: true, quiz: { select: { description: true } } },
   });
   if (!record) throw new DalError('NOT_FOUND', 'Bài làm không tồn tại hoặc bạn không có quyền chấm');
   const version = await db.quizVersion.findUnique({ where: { id: record.quizVersionId } });
@@ -589,7 +598,8 @@ export async function confirmGrade(ownerId: string, recordId: string, questionId
       update: { points: clamped, feedback, origin: 'teacher', status: 'confirmed' },
     });
     const confirmed = await tx.gradingOverride.findMany({ where: { recordId, status: 'confirmed' } });
-    const rescored = applyOverrides(record.result as unknown as AttemptGradedResultDTO, confirmed.map(o => ({ questionId: o.questionId, points: o.points, feedback: o.feedback })));
+    const passingScore = parseQuizSettings(record.quiz.description).passingScore;
+    const rescored = applyOverrides(record.result as unknown as AttemptGradedResultDTO, confirmed.map(o => ({ questionId: o.questionId, points: o.points, feedback: o.feedback })), passingScore);
     await tx.attemptRecord.update({ where: { id: recordId }, data: { score: rescored.score, passed: rescored.passed, result: rescored.details as any } });
     // Keep the live attempt in sync when this is its latest submission.
     const latest = await tx.attemptRecord.findFirst({ where: { attemptId: record.attemptId }, orderBy: { submittedAt: 'desc' }, select: { id: true } });

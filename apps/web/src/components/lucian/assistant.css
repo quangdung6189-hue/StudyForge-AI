@@ -277,11 +277,21 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   padding: 14px 16px;
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.u215-ms::-webkit-scrollbar,
+.u215-b .katex-display::-webkit-scrollbar,
+.u215-b pre::-webkit-scrollbar,
+.u215-attachments::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 /* Message Bubble */
@@ -358,6 +368,8 @@
   max-width: 100%;
   overflow-x: auto;
   overflow-y: hidden;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
 .u215-inline-code {
@@ -384,6 +396,8 @@
   font-size: 12px;
   font-family: ui-monospace, Menlo, Consolas, monospace;
   overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
 .u215-warning {
@@ -549,6 +563,8 @@
   background: var(--ux-surface-2);
   border-top: 1px solid var(--ux-line);
   overflow-x: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
 }
 
 .u215-attachments > div {

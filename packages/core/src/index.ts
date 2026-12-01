@@ -37,18 +37,37 @@ function shuffleAway<T>(items: readonly T[], seed: string): T[] {
   return shuffled;
 }
 
-export function studentQuestions(snapshot: QuizSnapshot, seed: string): StudentAttemptQuestionDTO[] {
-  return seededShuffle(snapshot.questions, `${seed}:questions`).map(q => {
+export type StudentQuestionsOptions = {
+  shuffleQuestions?: boolean;
+  shuffleOptions?: boolean;
+};
+
+export function studentQuestions(
+  snapshot: QuizSnapshot,
+  seed: string,
+  options: StudentQuestionsOptions = {}
+): StudentAttemptQuestionDTO[] {
+  const shuffleQuestions = options.shuffleQuestions ?? true;
+  const shuffleOptions = options.shuffleOptions ?? true;
+  const orderedQuestions = shuffleQuestions
+    ? seededShuffle(snapshot.questions, `${seed}:questions`)
+    : [...snapshot.questions];
+
+  return orderedQuestions.map(q => {
     const base = { id: transientId(seed, q.id), type: q.type, stem: q.stem, points: q.points, ...(q.audioAssetId ? { audioUrl: `/api/media/${q.audioAssetId}` } : {}) };
     if (q.type === 'matching' && q.pairs?.length) {
-      // Left column keeps the teacher's order; right column is shuffled. Pairs are never sent.
+      // Left column keeps the teacher's order; right column is shuffled away so keys never leak.
       const byId = new Map(q.options.map(o => [o.id, o]));
       const left = q.pairs.map(p => byId.get(p.leftId)!);
       const right = shuffleAway(q.pairs.map(p => byId.get(p.rightId)!), `${seed}:${q.id}:right`);
       return { ...base, options: [...left, ...right].map(o => ({ id: transientId(seed, o.id), text: o.text })), matchLeft: left.map(o => transientId(seed, o.id)) };
     }
-    const options = q.type === 'ordering' ? shuffleAway(q.options, `${seed}:${q.id}:options`) : seededShuffle(q.options, `${seed}:${q.id}:options`);
-    return { ...base, options: options.map(o => ({ id: transientId(seed, o.id), text: o.text })) };
+    const opts = q.type === 'ordering'
+      ? shuffleAway(q.options, `${seed}:${q.id}:options`)
+      : shuffleOptions
+        ? seededShuffle(q.options, `${seed}:${q.id}:options`)
+        : [...q.options];
+    return { ...base, options: opts.map(o => ({ id: transientId(seed, o.id), text: o.text })) };
   });
 }
 export function decodeAnswers(snapshot: QuizSnapshot, seed: string, answers: AnswerMap): AnswerMap {
@@ -95,7 +114,7 @@ export function answerCredit(q: FullQuestionDTO, values: string[]): number {
   const expected = new Set(q.correctOptionIds);
   return values.length === expected.size && values.every(id => expected.has(id)) ? 1 : 0;
 }
-export function grade(questions: FullQuestionDTO[], answers: AnswerMap): {
+export function grade(questions: FullQuestionDTO[], answers: AnswerMap, passingScore = 50): {
   score: number; totalPoints: number; passed: boolean; details: AttemptGradedResultDTO;
 } {
   const byTopic: AttemptGradedResultDTO['byTopic'] = Object.create(null);
@@ -133,11 +152,12 @@ export function grade(questions: FullQuestionDTO[], answers: AnswerMap): {
   });
   score = Math.round(score * 1e6) / 1e6;
   totalPoints = Math.round(totalPoints * 1e6) / 1e6;
-  return { score, totalPoints, passed: totalPoints > 0 && score / totalPoints >= 0.5, details: { questions: details, byTopic } };
+  const threshold = Number.isFinite(passingScore) ? passingScore : 50;
+  return { score, totalPoints, passed: totalPoints > 0 && (score / totalPoints) * 100 >= threshold, details: { questions: details, byTopic } };
 }
 
 /** Re-score a graded result with teacher-confirmed points for individual questions. */
-export function applyOverrides(details: AttemptGradedResultDTO, overrides: { questionId: string; points: number; feedback?: string }[]): { score: number; totalPoints: number; passed: boolean; details: AttemptGradedResultDTO } {
+export function applyOverrides(details: AttemptGradedResultDTO, overrides: { questionId: string; points: number; feedback?: string }[], passingScore = 50): { score: number; totalPoints: number; passed: boolean; details: AttemptGradedResultDTO } {
   const map = new Map(overrides.map(o => [o.questionId, o]));
   let score = 0, totalPoints = 0;
   const questions = details.questions.map(q => {
@@ -148,7 +168,8 @@ export function applyOverrides(details: AttemptGradedResultDTO, overrides: { que
     return o ? { ...q, earnedPoints, correct: isCorrect, isCorrect, pendingReview: false, ...(o.feedback ? { feedback: o.feedback } : {}) } : q;
   });
   score = Math.round(score * 1e6) / 1e6; totalPoints = Math.round(totalPoints * 1e6) / 1e6;
-  return { score, totalPoints, passed: totalPoints > 0 && score / totalPoints >= 0.5, details: { ...details, questions } };
+  const threshold = Number.isFinite(passingScore) ? passingScore : 50;
+  return { score, totalPoints, passed: totalPoints > 0 && (score / totalPoints) * 100 >= threshold, details: { ...details, questions } };
 }
 
 // ==================== Spaced repetition (SM-2 family, Anki-style ratings) ====================

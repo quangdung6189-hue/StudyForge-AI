@@ -79,8 +79,6 @@
   --ux-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
   --ux-shadow-strong: 0 14px 32px -10px rgba(15, 23, 42, 0.11), 0 2px 6px -2px rgba(15, 23, 42, 0.05);
   --ux-grad: linear-gradient(180deg, #4338CA 0%, #3730A3 100%);
-  --ux-scrollbar-track: var(--sf-slate-100);
-  --ux-scrollbar-thumb: var(--sf-slate-500);
   --ux-brand-grad: linear-gradient(135deg, #4338CA 0%, #4F46E5 42%, #0369A1 100%);
   --ux-brand-glow: rgba(79, 70, 229, 0.28);
   --ux-shadow-c: rgba(15, 23, 42, 0.10);
@@ -116,7 +114,6 @@
   --sf-card-border: 1px solid var(--ux-line);
 
   accent-color: var(--ux-accent);
-  scrollbar-color: var(--ux-scrollbar-thumb) var(--ux-scrollbar-track);
 }
 
 :root[data-theme="light"] {
@@ -148,8 +145,6 @@
   --ux-shadow: 0 1px 3px rgba(15, 23, 42, 0.05), 0 1px 2px rgba(15, 23, 42, 0.03);
   --ux-shadow-strong: 0 14px 32px -10px rgba(15, 23, 42, 0.11), 0 2px 6px -2px rgba(15, 23, 42, 0.05);
   --ux-grad: linear-gradient(180deg, #4338CA 0%, #3730A3 100%);
-  --ux-scrollbar-track: var(--sf-slate-100);
-  --ux-scrollbar-thumb: var(--sf-slate-500);
   --ux-brand-grad: linear-gradient(135deg, #4338CA 0%, #4F46E5 42%, #0369A1 100%);
   --ux-brand-glow: rgba(79, 70, 229, 0.28);
   --ux-shadow-c: rgba(15, 23, 42, 0.10);
@@ -196,8 +191,6 @@
     --ux-shadow: 0 2px 8px -2px rgba(2, 6, 23, 0.45);
     --ux-shadow-strong: 0 18px 40px -10px rgba(2, 6, 23, 0.72);
     --ux-grad: linear-gradient(180deg, #6366F1 0%, #4F46E5 100%);
-    --ux-scrollbar-track: var(--sf-slate-900);
-    --ux-scrollbar-thumb: #8A99AD;
     --ux-brand-grad: linear-gradient(135deg, #6366F1 0%, #818CF8 45%, #38BDF8 100%);
     --ux-brand-glow: rgba(129, 140, 248, 0.32);
     --ux-shadow-c: rgba(2, 6, 23, 0.55);
@@ -244,8 +237,6 @@
   --ux-shadow: 0 2px 8px -2px rgba(2, 6, 23, 0.45);
   --ux-shadow-strong: 0 18px 40px -10px rgba(2, 6, 23, 0.72);
   --ux-grad: linear-gradient(180deg, #6366F1 0%, #4F46E5 100%);
-  --ux-scrollbar-track: var(--sf-slate-900);
-  --ux-scrollbar-thumb: #8A99AD;
   --ux-brand-grad: linear-gradient(135deg, #6366F1 0%, #818CF8 45%, #38BDF8 100%);
   --ux-brand-glow: rgba(129, 140, 248, 0.32);
   --ux-shadow-c: rgba(2, 6, 23, 0.55);
@@ -305,18 +296,20 @@
   width: 1px;
 }
 
-@supports not (scrollbar-color: auto) {
-  ::-webkit-scrollbar {
-    width: 10px;
-    height: 10px;
-  }
-  ::-webkit-scrollbar-track {
-    background: var(--ux-scrollbar-track);
-  }
-  ::-webkit-scrollbar-thumb {
-    background: var(--ux-scrollbar-thumb);
-    border-radius: 999px;
-  }
+/* Hide visible scrollbars across browsers while preserving wheel, trackpad, and touch scrolling */
+html,
+body,
+* {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+html::-webkit-scrollbar,
+body::-webkit-scrollbar,
+*::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 :where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
@@ -588,7 +581,8 @@ body {
   height: calc(100dvh - var(--sf-header-height));
   overflow-y: auto;
   overflow-x: hidden;
-  scrollbar-gutter: stable;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   padding: 28px 32px 40px;
   -webkit-overflow-scrolling: touch;
 }

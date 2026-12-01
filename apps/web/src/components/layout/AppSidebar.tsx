@@ -2,7 +2,7 @@
 // MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#040
 'use client';
 
-import React, { useState, useSyncExternalStore } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { AppIcon, type AppIconName } from './AppIcon';
@@ -68,25 +68,6 @@ function matchIndex(items: { href: string }[], path: string) {
   return best;
 }
 
-const wideListeners = new Set<() => void>();
-
-function subscribeWide(callback: () => void) {
-  wideListeners.add(callback);
-  window.addEventListener('storage', callback);
-  return () => {
-    wideListeners.delete(callback);
-    window.removeEventListener('storage', callback);
-  };
-}
-
-function getWideSnapshot() {
-  try {
-    return localStorage.getItem('sf-rail-wide') === '1';
-  } catch {
-    return false;
-  }
-}
-
 function roleLabel(role: string) {
   if (role === 'teacher') return 'Giáo viên';
   if (role === 'admin') return 'Quản trị';
@@ -96,16 +77,8 @@ function roleLabel(role: string) {
 export function AppSidebar({ user }: AppSidebarProps) {
   const pathname = usePathname();
   const router = useRouter();
-  const isWide = useSyncExternalStore(subscribeWide, getWideSnapshot, () => false);
   const [moreOpen, setMoreOpen] = useState(false);
   const disablePrefetch = pathname.startsWith('/quizzes/take');
-
-  const setWide = (next: boolean) => {
-    try {
-      localStorage.setItem('sf-rail-wide', next ? '1' : '0');
-    } catch {}
-    wideListeners.forEach((listener) => listener());
-  };
 
   const handleLogout = async () => {
     setMoreOpen(false);
@@ -129,7 +102,6 @@ export function AppSidebar({ user }: AppSidebarProps) {
   return (
     <aside
       className="ux u040"
-      data-wide={isWide}
       style={
         {
           '--active-index': activeIndex,
@@ -147,33 +119,12 @@ export function AppSidebar({ user }: AppSidebarProps) {
               prefetch={disablePrefetch ? false : undefined}
               className="u040-brand"
               title="StudyForge AI - Bảng điều khiển"
-              onClick={() => {
-                if (!isWide) setWide(true);
-              }}
             >
               <span className="u040-logo" aria-hidden="true">
                 <AppIcon name="forge" />
               </span>
               <span className="u040-name">StudyForge AI</span>
             </Link>
-
-            {isWide && (
-              <button
-                className="u040-tog-header"
-                type="button"
-                aria-expanded={isWide}
-                aria-label="Thu gọn thanh bên"
-                title="Thu gọn thanh bên"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setWide(false);
-                }}
-              >
-                <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <polyline points="15 18 9 12 15 6" />
-                </svg>
-              </button>
-            )}
           </div>
 
           <ul className="u040-nav">
@@ -189,7 +140,6 @@ export function AppSidebar({ user }: AppSidebarProps) {
                     style={{ '--i': i } as React.CSSProperties}
                     aria-current={isActive ? 'page' : undefined}
                     aria-label={item.label}
-                    data-tip={item.label}
                   >
                     <AppIcon name={ICONS[item.href]} active={isActive} />
                     <span>{item.label}</span>
@@ -201,39 +151,13 @@ export function AppSidebar({ user }: AppSidebarProps) {
         </div>
 
         <div className="u040-bottom">
-          <button
-            className="u040-footer-tog"
-            type="button"
-            aria-expanded={isWide}
-            aria-label={isWide ? 'Thu gọn thanh bên' : 'Mở rộng thanh bên'}
-            title={isWide ? 'Thu gọn thanh bên' : 'Mở rộng thanh bên'}
-            onClick={() => setWide(!isWide)}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              {isWide ? (
-                <>
-                  <rect width="18" height="18" x="3" y="3" rx="2" />
-                  <path d="M9 3v18" />
-                  <polyline points="16 15 13 12 16 9" />
-                </>
-              ) : (
-                <>
-                  <rect width="18" height="18" x="3" y="3" rx="2" />
-                  <path d="M9 3v18" />
-                  <polyline points="14 9 17 12 14 15" />
-                </>
-              )}
-            </svg>
-            <span>Thu gọn thanh bên</span>
-          </button>
-
           {user && (
             <div className="u040-me">
               <Link
                 href="/settings"
                 className="u040-me-link"
                 aria-label={`Cài đặt tài khoản — ${user.name}`}
-                title={!isWide ? `${user.name} (${roleLabel(user.role)})` : 'Cài đặt tài khoản'}
+                title="Cài đặt tài khoản"
               >
                 <span className="u040-av" aria-hidden="true">
                   {user.name.charAt(0).toUpperCase()}

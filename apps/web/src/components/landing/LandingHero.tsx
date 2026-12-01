@@ -38,7 +38,7 @@ export function LandingHero() {
               <polyline points="12 5 19 12 12 19" />
             </svg>
           </Link>
-          <Link href="/quizzes/take" className="sf-btn sf-btn-ghost sf-btn-lg">
+          <Link href="/vao-thi" className="sf-btn sf-btn-ghost sf-btn-lg">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
               <rect x="3" y="4" width="18" height="16" rx="2" />
               <line x1="8" y1="10" x2="16" y2="10" />

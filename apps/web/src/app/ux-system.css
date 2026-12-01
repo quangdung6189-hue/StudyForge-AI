@@ -44,7 +44,13 @@
     var(--ux-page);
 }
 .app-content {
-  scrollbar-width: thin;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.app-content::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 
 /* Header gains depth as the content scrolls under it (scroll-driven, no JS) */
@@ -312,6 +318,8 @@
   width: min(440px, 100%);
   max-height: calc(100dvh - 32px);
   overflow-y: auto;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
   padding: 26px 24px 20px;
   border-radius: 20px;
   background: var(--ux-surface);
@@ -320,6 +328,11 @@
   animation:
     sf-fade-in 0.3s var(--ux-ease-soft) backwards,
     sf-dialog-in 0.6s var(--ux-spring-entrance) backwards;
+}
+.sf-dialog::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 .sf-modal-head {
   display: flex;

@@ -347,10 +347,11 @@ const cases: E2ECase[] = [
         await page.locator('.ld-welcome').waitFor({ state: 'visible', timeout: 15_000 });
         assert.ok(new URL(page.url()).pathname === '/dashboard');
 
-        const expandBtn = page.locator('button.u040-footer-tog');
-        if ((await expandBtn.getAttribute('aria-expanded')) !== 'true') {
-          await expandBtn.click();
-        }
+        assert.equal(
+          await page.locator('button.u040-footer-tog, button.u040-tog-header').count(),
+          0,
+          'Sidebar collapse buttons must not exist',
+        );
         await page.locator('button.u040-logout').click();
         await page.waitForURL(url => url.pathname === '/sign-in', { timeout: 15_000 });
         await page.locator('#auth-email').waitFor({ state: 'visible', timeout: 15_000 });

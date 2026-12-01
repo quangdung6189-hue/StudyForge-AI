@@ -1272,11 +1272,25 @@ const cases: E2ECase[] = [
           await page.reload({ waitUntil: 'domcontentloaded' });
           assert.equal(await page.locator('button.u219-tg').first().getAttribute('aria-pressed'), afterPressed);
 
-          // Workspace routes + sidebar wide toggle
+          // Workspace routes + permanently expanded desktop sidebar (no collapse buttons) & hidden scrollbars
           await page.goto('/dashboard', { waitUntil: 'domcontentloaded' });
-          await page.locator('button.u040-footer-tog').click();
-          const wideVal = await page.evaluate(() => localStorage.getItem('sf-rail-wide'));
-          assert.ok(wideVal === '0' || wideVal === '1');
+          await waitForHydration(page);
+          assert.equal(await page.locator('.u040-footer-tog').count(), 0);
+          assert.equal(await page.locator('.u040-tog-header').count(), 0);
+          const railCheck = await page.evaluate(() => {
+            const rail = document.querySelector('.u040-rail') as HTMLElement | null;
+            const nameEl = document.querySelector('.u040-name') as HTMLElement | null;
+            return {
+              railWidth: rail ? Math.round(rail.getBoundingClientRect().width) : 0,
+              nameVisible: nameEl ? window.getComputedStyle(nameEl).display !== 'none' : false,
+              htmlScrollbarWidth: window.getComputedStyle(document.documentElement).scrollbarWidth,
+              railScrollbarWidth: rail ? window.getComputedStyle(rail).scrollbarWidth : '',
+            };
+          });
+          assert.ok(railCheck.railWidth >= 200, `Expected expanded desktop rail >= 200px, got ${railCheck.railWidth}`);
+          assert.equal(railCheck.nameVisible, true);
+          assert.equal(railCheck.htmlScrollbarWidth, 'none');
+          assert.equal(railCheck.railScrollbarWidth, 'none');
 
           for (const route of routes) {
             await page.goto(route, { waitUntil: 'domcontentloaded' });

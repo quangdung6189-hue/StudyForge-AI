@@ -206,6 +206,7 @@ model Quiz {
   bank              QuestionBank @relation(fields: [bankId], references: [id], onDelete: Restrict)
   versions          QuizVersion[]
   attempts          Attempt[]
+  publicAttempts    PublicAttempt[]
   records           AttemptRecord[]
   assignments       Assignment[]
   @@index([ownerId, createdAt])
@@ -213,13 +214,14 @@ model Quiz {
 
 // Immutable: application only creates versions, never updates/deletes them.
 model QuizVersion {
-  id        String   @id @default(uuid())
-  quizId    String
-  version   Int
-  snapshot  Json
-  createdAt DateTime @default(now())
-  quiz      Quiz     @relation(fields: [quizId], references: [id], onDelete: Restrict)
-  attempts  Attempt[]
+  id             String          @id @default(uuid())
+  quizId         String
+  version        Int
+  snapshot       Json
+  createdAt      DateTime        @default(now())
+  quiz           Quiz            @relation(fields: [quizId], references: [id], onDelete: Restrict)
+  attempts       Attempt[]
+  publicAttempts PublicAttempt[]
   @@unique([quizId, version])
 }
 
@@ -245,6 +247,33 @@ model Attempt {
   @@unique([userId, quizVersionId])
   @@index([userId, status])
   @@index([status, expiresAt])
+}
+
+model PublicAttempt {
+  id             String      @id @default(uuid())
+  guestTokenHash String
+  quizId         String
+  quizVersionId  String
+  guestName      String?
+  seed           String
+  startedAt      DateTime    @default(now())
+  expiresAt      DateTime
+  submittedAt    DateTime?
+  status         String      @default("started")
+  answers        Json
+  checked        Json
+  score          Float?
+  totalPoints    Float?
+  passed         Boolean?
+  result         Json?
+  violations     Int         @default(0)
+  createdAt      DateTime    @default(now())
+  updatedAt      DateTime    @updatedAt
+  quiz           Quiz        @relation(fields: [quizId], references: [id], onDelete: Cascade)
+  quizVersion    QuizVersion @relation(fields: [quizVersionId], references: [id], onDelete: Restrict)
+  @@index([guestTokenHash, quizVersionId, createdAt])
+  @@index([guestTokenHash, quizId, status])
+  @@index([quizId, status])
 }
 
 model AttemptAnswer {

@@ -12,6 +12,7 @@ import {
 } from '@studyforge/core';
 import { IdSchema, QuestionListSchema } from '@studyforge/contracts';
 import { isPracticeQuiz, practiceFeedback } from './practice';
+import { buildQuizDescription, parseQuizMode, parseQuizSettings, stripQuizMetadata } from './quiz-settings';
 import type {
   UserDTO,
   DocumentDTO,
@@ -20,7 +21,9 @@ import type {
   AnswerMap,
   AttemptGradedResultDTO,
   AttemptStartResponse,
+  AttemptSubmitResponse,
   PracticeFeedbackDTO,
+  QuizSettingsPatch,
 } from '@studyforge/contracts';
 
 export class DalError extends Error {
@@ -166,6 +169,7 @@ export async function deleteOwnedDocument(userId: string, documentId: string) {
           quiz: {
             include: {
               attempts: { select: { id: true } },
+              publicAttempts: { select: { id: true } },
             },
           },
         },
@@ -181,7 +185,9 @@ export async function deleteOwnedDocument(userId: string, documentId: string) {
     throw new DalError('CONFLICT', 'Bản thảo biên soạn được bảo vệ. Hãy xóa từ Trình biên soạn đề thi.');
   }
 
-  const hasAttempts = existing.banks.some(b => b.quiz?.attempts && b.quiz.attempts.length > 0);
+  const hasAttempts = existing.banks.some(
+    b => (b.quiz?.attempts && b.quiz.attempts.length > 0) || (b.quiz?.publicAttempts && b.quiz.publicAttempts.length > 0)
+  );
   if (hasAttempts) {
     throw new DalError(
       'CONFLICT',
@@ -244,19 +250,26 @@ export async function listUserQuizzes(userId: string) {
     },
   });
 
-  return quizzes.map(q => ({
-    opensAt: q.opensAt ? q.opensAt.toISOString() : null,
-    maxAttempts: q.maxAttempts,
-    id: q.id,
-    title: q.title,
-    description: q.description,
-    isPublished: q.isPublished,
-    durationMinutes: q.durationMinutes,
-    shareCode: q.shareCode,
-    allowReview: q.allowReview,
-    deadline: q.deadline ? q.deadline.toISOString() : null,
-    createdAt: q.createdAt.toISOString(),
-  }));
+  return quizzes.map(q => {
+    const quizSettings = parseQuizSettings(q.description);
+    return {
+      opensAt: q.opensAt ? q.opensAt.toISOString() : null,
+      maxAttempts: q.maxAttempts,
+      id: q.id,
+      title: q.title,
+      description: q.description,
+      cleanDescription: stripQuizMetadata(q.description),
+      quizSettings,
+      passingScore: quizSettings.passingScore,
+      isPracticeMode: parseQuizMode(q.description) === 'practice',
+      isPublished: q.isPublished,
+      durationMinutes: q.durationMinutes,
+      shareCode: q.shareCode,
+      allowReview: q.allowReview,
+      deadline: q.deadline ? q.deadline.toISOString() : null,
+      createdAt: q.createdAt.toISOString(),
+    };
+  });
 }
 
 export async function getOwnedQuiz(userId: string, quizId: string) {
@@ -279,12 +292,17 @@ export async function getOwnedQuiz(userId: string, quizId: string) {
   if (!quiz) throw new DalError('NOT_FOUND', 'Bài kiểm tra không tồn tại hoặc bạn không có quyền truy cập');
 
   const questions: FullQuestionDTO[] = quiz.bank.questions.map(toQuestionDTO);
+  const quizSettings = parseQuizSettings(quiz.description);
 
   return {
     id: quiz.id,
     documentId: quiz.bank.documentId,
     title: quiz.title,
     description: quiz.description,
+    cleanDescription: stripQuizMetadata(quiz.description),
+    quizSettings,
+    passingScore: quizSettings.passingScore,
+    isPracticeMode: parseQuizMode(quiz.description) === 'practice',
     durationMinutes: quiz.durationMinutes,
     isPublished: quiz.isPublished,
     shareCode: quiz.shareCode,
@@ -343,6 +361,8 @@ export async function updateOwnedQuizSettings(
     mode?: 'exam' | 'practice';
     opensAt?: string | null;
     maxAttempts?: number | null;
+    quizSettings?: QuizSettingsPatch;
+    passingScore?: number;
   }
 ) {
   let parsedDeadline: Date | null | undefined;
@@ -383,11 +403,25 @@ export async function updateOwnedQuizSettings(
       throw Object.assign(new Error('Thời gian đóng phòng phải sau thời gian mở phòng.'), { code: 'INVALID_INPUT' });
     }
 
-    let updatedDescription = settings.description !== undefined ? settings.description : quiz.description;
-    if (settings.mode) {
-      const cleanDesc = updatedDescription.replace(/\[mode:(?:exam|practice)\]\s*/g, '');
-      updatedDescription = settings.mode === 'practice' ? `[mode:practice] ${cleanDesc}`.trim() : cleanDesc;
-    }
+    const mergedSettingsPatch: QuizSettingsPatch | undefined =
+      settings.quizSettings || settings.passingScore !== undefined
+        ? {
+            ...(settings.quizSettings ?? {}),
+            ...(settings.passingScore !== undefined ? { passingScore: settings.passingScore } : {}),
+          }
+        : undefined;
+
+    const shouldRebuildDescription =
+      settings.description !== undefined || settings.mode !== undefined || mergedSettingsPatch !== undefined;
+
+    const updatedDescription = shouldRebuildDescription
+      ? buildQuizDescription({
+          existingDescription: quiz.description,
+          description: settings.description,
+          mode: settings.mode,
+          quizSettings: mergedSettingsPatch,
+        })
+      : undefined;
 
     const updateData: Prisma.QuizUpdateInput = {};
     if (settings.title !== undefined) updateData.title = settings.title.trim();
@@ -413,21 +447,21 @@ export async function deleteOwnedQuiz(userId: string, quizId: string) {
   const quiz = await db.quiz.findFirst({
     where: { id: quizId, ownerId: userId },
     include: {
-      _count: { select: { attempts: true, records: true } },
+      _count: { select: { attempts: true, records: true, publicAttempts: true } },
     },
   });
   if (!quiz) throw new DalError('NOT_FOUND', 'Bài kiểm tra không tồn tại hoặc bạn không có quyền truy cập');
-  if (quiz._count.attempts > 0 || quiz._count.records > 0) {
+  if (quiz._count.attempts > 0 || quiz._count.records > 0 || quiz._count.publicAttempts > 0) {
     throw new DalError('CONFLICT', 'Đề thi này đã có học sinh làm bài nên không thể xóa.');
   }
 
   return transaction(async tx => {
     const latest = await tx.quiz.findFirst({
       where: { id: quizId, ownerId: userId },
-      include: { _count: { select: { attempts: true, records: true } } },
+      include: { _count: { select: { attempts: true, records: true, publicAttempts: true } } },
     });
     if (!latest) throw new DalError('NOT_FOUND', 'Bài kiểm tra không tồn tại');
-    if (latest._count.attempts > 0 || latest._count.records > 0) {
+    if (latest._count.attempts > 0 || latest._count.records > 0 || latest._count.publicAttempts > 0) {
       throw new DalError('CONFLICT', 'Đề thi này đã có học sinh làm bài nên không thể xóa.');
     }
     await tx.assignment.deleteMany({ where: { quizId: latest.id } });
@@ -648,6 +682,12 @@ export async function startQuizAttempt(
   const snapshot = latestVersion.snapshot as unknown as QuizSnapshot;
   // Live quiz rules come from Quiz; QuizVersion.snapshot holds only frozen questions.
   const isPracticeMode = isPracticeQuiz(quiz.description);
+  const quizSettings = parseQuizSettings(quiz.description);
+  const cleanDescription = stripQuizMetadata(quiz.description);
+  const questionOpts = {
+    shuffleQuestions: quizSettings.shuffleQuestions,
+    shuffleOptions: quizSettings.shuffleOptions,
+  };
   const now = new Date();
 
   if (quiz.opensAt && quiz.opensAt.getTime() > now.getTime()) {
@@ -670,14 +710,16 @@ export async function startQuizAttempt(
     },
     attemptsUsedCount: number
   ): AttemptStartResponse => {
-    const questions = studentQuestions(snapshot, attemptRow.seed);
+    const questions = studentQuestions(snapshot, attemptRow.seed, questionOpts);
     const answers: AnswerMap = {};
     const checked: Record<string, PracticeFeedbackDTO> = {};
     for (const a of attemptRow.answers) {
       answers[a.questionId] = a.values as string[];
       if (isPracticeMode && a.checkedAt && attemptRow.status !== 'submitted') {
         try {
-          checked[a.questionId] = practiceFeedback(snapshot, attemptRow.seed, a.questionId, a.values as string[]);
+          checked[a.questionId] = practiceFeedback(snapshot, attemptRow.seed, a.questionId, a.values as string[], {
+            showExplanation: quizSettings.showInstantExplanation,
+          });
         } catch {}
       }
     }
@@ -696,6 +738,10 @@ export async function startQuizAttempt(
       isPracticeMode,
       maxAttempts: quiz.maxAttempts,
       attemptsUsed: attemptsUsedCount,
+      quizSettings,
+      cleanDescription,
+      passingScore: quizSettings.passingScore,
+      allowReview: quiz.allowReview,
       score: attemptRow.score ?? undefined,
       totalPoints: attemptRow.totalPoints ?? undefined,
       passed: attemptRow.passed ?? undefined,
@@ -768,13 +814,17 @@ export async function startQuizAttempt(
           startedAt: startedAt.toISOString(),
           expiresAt: expiresAt.toISOString(),
           serverNow: now.toISOString(),
-          questions: studentQuestions(snapshot, newSeed),
+          questions: studentQuestions(snapshot, newSeed, questionOpts),
           answers: {} as AnswerMap,
           checked: {},
           isSubmitted: false,
           isPracticeMode,
           maxAttempts: quiz.maxAttempts,
           attemptsUsed: attemptsUsedTx,
+          quizSettings,
+          cleanDescription,
+          passingScore: quizSettings.passingScore,
+          allowReview: quiz.allowReview,
         };
       });
     }
@@ -811,7 +861,7 @@ export async function startQuizAttempt(
         },
       });
       // CRITICAL SECURITY: Generate randomized questions for student without answers or explanations!
-      const questions = studentQuestions(snapshot, seed);
+      const questions = studentQuestions(snapshot, seed, questionOpts);
       return {
         attemptId: attempt.id,
         quizId: quiz.id,
@@ -827,6 +877,10 @@ export async function startQuizAttempt(
         isPracticeMode,
         maxAttempts: quiz.maxAttempts,
         attemptsUsed: attemptsUsedTx,
+        quizSettings,
+        cleanDescription,
+        passingScore: quizSettings.passingScore,
+        allowReview: quiz.allowReview,
       };
     });
   } catch (error) {
@@ -910,19 +964,21 @@ export async function saveAttemptAnswers(userId: string, attemptId: string, answ
   });
 }
 
-export async function submitQuizAttempt(userId: string, attemptId: string, answers?: AnswerMap) {
+export async function submitQuizAttempt(userId: string, attemptId: string, answers?: AnswerMap, violations?: number): Promise<AttemptSubmitResponse> {
   return transaction(async tx => {
     const attempt = await tx.attempt.findFirst({
       where: { id: attemptId, userId },
       include: {
         quizVersion: true,
-        quiz: { select: { allowReview: true } },
+        quiz: { select: { allowReview: true, description: true } },
         answers: true,
       },
     });
 
     if (!attempt) throw new DalError('NOT_FOUND', 'Lượt làm bài không tồn tại');
     const snapshot = attempt.quizVersion.snapshot as unknown as QuizSnapshot;
+    const quizSettings = parseQuizSettings(attempt.quiz.description);
+    const isPracticeMode = isPracticeQuiz(attempt.quiz.description);
 
     if (attempt.status === 'submitted') {
       return {
@@ -931,6 +987,10 @@ export async function submitQuizAttempt(userId: string, attemptId: string, answe
         score: attempt.score ?? 0,
         totalPoints: attempt.totalPoints ?? 0,
         passed: attempt.passed ?? false,
+        passingScore: quizSettings.passingScore,
+        isPracticeMode,
+        allowReview: attempt.quiz.allowReview,
+        ...(typeof violations === 'number' ? { violations } : {}),
         details: attempt.quiz.allowReview ? (attempt.result as AttemptGradedResultDTO) : undefined,
       };
     }
@@ -962,9 +1022,11 @@ export async function submitQuizAttempt(userId: string, attemptId: string, answe
       );
     }
 
-    // Grade in roomOrder (matching the student's shuffled question order)
-    const roomQuestions = seededShuffle(snapshot.questions, `${attempt.seed}:questions`);
-    const { score, totalPoints, passed, details } = grade(roomQuestions, decodedAnswers);
+    // Grade in roomOrder (matching the student's question order)
+    const roomQuestions = quizSettings.shuffleQuestions
+      ? seededShuffle(snapshot.questions, `${attempt.seed}:questions`)
+      : snapshot.questions;
+    const { score, totalPoints, passed, details } = grade(roomQuestions, decodedAnswers, quizSettings.passingScore);
 
     const claimed = await tx.attempt.updateMany({
       where: { id: attemptId, userId, status: 'started' },
@@ -981,15 +1043,20 @@ export async function submitQuizAttempt(userId: string, attemptId: string, answe
     if (claimed.count === 0) {
       const committed = await tx.attempt.findFirst({
         where: { id: attemptId, userId },
-        include: { quiz: { select: { allowReview: true } } },
+        include: { quiz: { select: { allowReview: true, description: true } } },
       });
       if (!committed) throw new DalError('NOT_FOUND', 'Lượt làm bài không tồn tại');
+      const committedSettings = parseQuizSettings(committed.quiz.description);
       return {
         attemptId: committed.id,
         submittedAt: committed.submittedAt?.toISOString() || committed.startedAt.toISOString(),
         score: committed.score ?? 0,
         totalPoints: committed.totalPoints ?? 0,
         passed: committed.passed ?? false,
+        passingScore: committedSettings.passingScore,
+        isPracticeMode: isPracticeQuiz(committed.quiz.description),
+        allowReview: committed.quiz.allowReview,
+        ...(typeof violations === 'number' ? { violations } : {}),
         details: committed.quiz.allowReview ? (committed.result as AttemptGradedResultDTO) : undefined,
       };
     }
@@ -1018,6 +1085,10 @@ export async function submitQuizAttempt(userId: string, attemptId: string, answe
       score,
       totalPoints,
       passed,
+      passingScore: quizSettings.passingScore,
+      isPracticeMode,
+      allowReview: attempt.quiz.allowReview,
+      ...(typeof violations === 'number' ? { violations } : {}),
       details: attempt.quiz.allowReview ? details : undefined,
     };
   });

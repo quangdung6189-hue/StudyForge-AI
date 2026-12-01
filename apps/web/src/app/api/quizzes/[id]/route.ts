@@ -1,8 +1,9 @@
-﻿import { z } from 'zod';
+import { z } from 'zod';
 import { requireRole, requireUser } from '@/server/auth';
 import { deleteOwnedQuiz, getOwnedQuiz, updateOwnedQuizQuestions, updateOwnedQuizSettings } from '@/server/data-access';
 import { apiError, invalid, ok, parseUuidParam } from '@/server/http';
-import { QuestionListSchema } from '@studyforge/contracts';
+import { parseQuizMode, parseQuizSettings, stripQuizMetadata } from '@/server/quiz-settings';
+import { QuestionListSchema, QuizSettingsPatchSchema } from '@studyforge/contracts';
 
 const QuizUpdateSchema = z.object({
   questions: QuestionListSchema.optional(),
@@ -15,6 +16,8 @@ const QuizUpdateSchema = z.object({
   mode: z.enum(['exam', 'practice']).optional(),
   opensAt: z.iso.datetime().nullable().optional(),
   maxAttempts: z.number().int().min(1).max(50).nullable().optional(),
+  quizSettings: QuizSettingsPatchSchema.optional(),
+  passingScore: z.number().int().min(10).max(100).optional(),
 }).refine(data => Object.keys(data).length > 0, 'No update fields provided');
 
 export async function GET(_req: Request, context: { params: Promise<{ id: string }> }) {
@@ -45,20 +48,35 @@ export async function PATCH(req: Request, context: { params: Promise<{ id: strin
         title: parsed.data.title,
         durationMinutes: parsed.data.durationMinutes,
       });
-    } else {
-      await updateOwnedQuizSettings(user.id, quizId, {
-        title: parsed.data.title,
-        description: parsed.data.description,
-        durationMinutes: parsed.data.durationMinutes,
-        allowReview: parsed.data.allowReview,
-        deadline: parsed.data.deadline,
-        isPublished: parsed.data.isPublished,
-        mode: parsed.data.mode,
-        opensAt: parsed.data.opensAt,
-        maxAttempts: parsed.data.maxAttempts,
-      });
+      return ok({ success: true });
     }
-    return ok({ success: true });
+
+    const mergedSettings =
+      parsed.data.quizSettings || parsed.data.passingScore !== undefined
+        ? {
+            ...(parsed.data.quizSettings ?? {}),
+            ...(parsed.data.passingScore !== undefined ? { passingScore: parsed.data.passingScore } : {}),
+          }
+        : undefined;
+
+    const updated = await updateOwnedQuizSettings(user.id, quizId, {
+      title: parsed.data.title,
+      description: parsed.data.description,
+      durationMinutes: parsed.data.durationMinutes,
+      allowReview: parsed.data.allowReview,
+      deadline: parsed.data.deadline,
+      isPublished: parsed.data.isPublished,
+      mode: parsed.data.mode,
+      opensAt: parsed.data.opensAt,
+      maxAttempts: parsed.data.maxAttempts,
+      quizSettings: mergedSettings,
+    });
+    return ok({
+      success: true,
+      cleanDescription: stripQuizMetadata(updated.description),
+      quizSettings: parseQuizSettings(updated.description),
+      mode: parseQuizMode(updated.description),
+    });
   } catch (error) {
     return apiError(error);
   }

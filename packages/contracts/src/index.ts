@@ -114,11 +114,33 @@ export const QuizGenerateSchema = z.strictObject({
   const total = v.matrix.reduce((sum, cell) => sum + cell.count, 0);
   if (total !== v.questionCount || v.matrix.some(cell => cell.count > 0 && !v.types.includes(cell.type))) ctx.addIssue({ code: 'custom', message: 'Matrix must use the selected types and total questionCount' });
 });
+export const QuizSettingsConfigSchema = z.strictObject({
+  shuffleQuestions: z.boolean().default(true),
+  shuffleOptions: z.boolean().default(true),
+  examSecurity: z.boolean().default(false),
+  antiCheatMaxViolations: z.number().int().min(0).max(20).default(0),
+  passingScore: z.number().int().min(10).max(100).default(50),
+  showInstantExplanation: z.boolean().default(true),
+});
+export type QuizSettingsConfig = z.infer<typeof QuizSettingsConfigSchema>;
+export const QuizSettingsPatchSchema = z.strictObject({
+  shuffleQuestions: z.boolean().optional(),
+  shuffleOptions: z.boolean().optional(),
+  examSecurity: z.boolean().optional(),
+  antiCheatMaxViolations: z.number().int().min(0).max(20).optional(),
+  passingScore: z.number().int().min(10).max(100).optional(),
+  showInstantExplanation: z.boolean().optional(),
+});
+export type QuizSettingsPatch = z.infer<typeof QuizSettingsPatchSchema>;
 export const QuizCreateSchema = z.strictObject({
   documentId: IdSchema, title: z.string().trim().min(1).max(200), description: z.string().max(4000).default(''), questions: QuestionListSchema,
 });
 export const QuizPatchSchema = z.strictObject({
-  title: z.string().trim().min(1).max(200).optional(), description: z.string().max(4000).optional(), questions: QuestionListSchema.optional(),
+  title: z.string().trim().min(1).max(200).optional(),
+  description: z.string().max(4000).optional(),
+  questions: QuestionListSchema.optional(),
+  quizSettings: QuizSettingsPatchSchema.optional(),
+  passingScore: z.number().int().min(10).max(100).optional(),
 }).refine(v => Object.keys(v).length > 0);
 export const QuizPublishSchema = z.strictObject({
   durationMinutes: z.number().int().min(1).max(1440).optional(), deadline: z.iso.datetime().optional(), allowReview: z.boolean(),
@@ -128,13 +150,42 @@ export const QuizSnapshotSchema = z.strictObject({
   deadline: z.iso.datetime().nullable(), allowReview: z.boolean(), questions: QuestionListSchema,
 });
 export type QuizSnapshot = z.infer<typeof QuizSnapshotSchema>;
-export const QuizSummarySchema = z.strictObject({ id: IdSchema, title: z.string(), description: z.string().optional(), isPublished: z.boolean(), durationMinutes: z.number(), allowReview: z.boolean().optional(), deadline: z.string().nullable().optional(), shareCode: z.string().nullable().optional(), createdAt: z.iso.datetime() });
+export const QuizSummarySchema = z.strictObject({
+  id: IdSchema,
+  title: z.string(),
+  description: z.string().optional(),
+  cleanDescription: z.string().optional(),
+  quizSettings: QuizSettingsConfigSchema.optional(),
+  passingScore: z.number().int().min(10).max(100).optional(),
+  isPracticeMode: z.boolean().optional(),
+  isPublished: z.boolean(),
+  durationMinutes: z.number(),
+  allowReview: z.boolean().optional(),
+  opensAt: z.string().nullable().optional(),
+  deadline: z.string().nullable().optional(),
+  maxAttempts: z.number().int().nullable().optional(),
+  shareCode: z.string().nullable().optional(),
+  createdAt: z.iso.datetime(),
+});
 export const QuizDetailSchema = QuizSummarySchema.extend({ description: z.string(), shareCode: z.string().nullable(), questions: QuestionListSchema });
 
 export const AttemptStartSchema = z.strictObject({ quizId: IdSchema.optional(), shareCode: z.string().trim().min(4).max(64).regex(/^[A-Za-z0-9_-]+$/).optional(), retry: z.boolean().optional() })
   .refine(v => Boolean(v.quizId || v.shareCode), 'Provide quizId or shareCode');
+export const PublicAttemptStartSchema = z.strictObject({
+  shareCode: z.string().trim().min(4).max(64).regex(/^[A-Za-z0-9_-]+$/),
+  guestName: z.string().trim().max(80).optional(),
+  retry: z.boolean().optional(),
+});
+export const PublicAttemptCheckSchema = z.strictObject({
+  questionId: IdSchema,
+  values: z.array(z.string().max(4000)).min(1).max(20),
+});
 export const AnswerMapSchema = z.record(IdSchema, z.array(z.string().max(4000)).max(20)).refine(v => Object.keys(v).length <= 100, 'Too many answers');
 export const SaveAnswersSchema = z.strictObject({ answers: AnswerMapSchema });
+export const AttemptSubmitBodySchema = z.strictObject({
+  answers: AnswerMapSchema.optional(),
+  violations: z.number().int().min(0).max(1000).optional(),
+});
 export type AnswerMap = z.infer<typeof AnswerMapSchema>;
 export const PracticeFeedbackSchema = z.strictObject({
   questionId: IdSchema,
@@ -191,11 +242,29 @@ export const AttemptStartResponseSchema = z.strictObject({
   totalPoints: z.number().optional(),
   passed: z.boolean().optional(),
   details: AttemptGradedResultSchema.optional(),
+  quizSettings: QuizSettingsConfigSchema.optional(),
+  cleanDescription: z.string().optional(),
+  passingScore: z.number().int().min(10).max(100).optional(),
+  allowReview: z.boolean().optional(),
+  guestName: z.string().nullable().optional(),
+  violations: z.number().int().nonnegative().optional(),
 });
 export type AttemptStartResponse = z.infer<typeof AttemptStartResponseSchema>;
 export const ReviewRatingSchema = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]);
 export type ReviewRating = z.infer<typeof ReviewRatingSchema>;
 export const AttemptSubmitResponseSchema = z.strictObject({
-  attemptId: IdSchema, submittedAt: z.iso.datetime(), score: z.number(), totalPoints: z.number(), passed: z.boolean(), details: AttemptGradedResultSchema.optional(),
+  attemptId: IdSchema,
+  recordId: IdSchema.optional(),
+  submittedAt: z.iso.datetime(),
+  score: z.number(),
+  totalPoints: z.number(),
+  passed: z.boolean(),
+  passingScore: z.number().int().min(10).max(100).optional(),
+  isPracticeMode: z.boolean().optional(),
+  allowReview: z.boolean().optional(),
+  violations: z.number().int().nonnegative().optional(),
+  guestName: z.string().nullable().optional(),
+  details: AttemptGradedResultSchema.optional(),
 });
+export type AttemptSubmitResponse = z.infer<typeof AttemptSubmitResponseSchema>;
 export const ApiErrorSchema = z.strictObject({ error: z.strictObject({ code: z.string(), message: z.string() }) });

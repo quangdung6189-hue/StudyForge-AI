@@ -35,7 +35,7 @@ export default function HomePage() {
           <nav className="sf-nav-links" aria-label="Điều hướng chính">
             <Link href="#tinh-nang">Tính năng</Link>
             <Link href="#quy-trinh">Quy trình</Link>
-            <Link href="/quizzes/take">Vào thi</Link>
+            <Link href="/vao-thi">Vào thi</Link>
           </nav>
 
           <div className="sf-nav-cta">
@@ -67,7 +67,7 @@ export default function HomePage() {
             <Link href="#tinh-nang">Tính năng</Link>
             <Link href="#quy-trinh">Quy trình</Link>
             <Link href="/sign-in">Đăng nhập</Link>
-            <Link href="/quizzes/take">Vào phòng thi</Link>
+            <Link href="/vao-thi">Vào phòng thi</Link>
           </nav>
         </div>
       </footer>

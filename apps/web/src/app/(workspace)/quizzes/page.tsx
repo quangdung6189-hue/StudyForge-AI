@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { motion } from 'motion/react';
 import { ReducedMotionConfig, spring, useTempoTransition } from '@animate-ui/react/utils/motion';
-import { QuizSettingsModal } from '@/components/lucian/QuizSettingsModal';
+import { QuizSettingsModal, parseQuizClientMeta, type ClientQuizSettings } from '@/components/lucian/QuizSettingsModal';
 import { useFeedback } from '@/components/ui/Feedback';
 import { ShareDialog } from '@/components/ui/ShareDialog';
 import './quizzes.css';
@@ -20,6 +20,10 @@ type QuizItem = {
   id: string;
   title: string;
   description?: string | null;
+  cleanDescription?: string | null;
+  mode?: 'exam' | 'practice';
+  allowReview?: boolean;
+  quizSettings?: Partial<ClientQuizSettings> | null;
   isPublished: boolean;
   shareCode?: string | null;
   durationMinutes?: number | null;
@@ -318,12 +322,14 @@ function QuizzesListContent() {
       ) : (
         <div className="qz-grid sf-stagger" key={`${filter}-${search ? 'q' : ''}`}>
           {filteredQuizzes.map((quiz) => {
-            const isPractice = quiz.description?.includes('[mode:practice]');
-            const displayDesc = (
-              quiz.description || 'Bài kiểm tra ôn tập và đánh giá kiến thức.'
-            ).replace(/\[mode:(?:practice|exam)\]\s*/g, '');
+            const meta = parseQuizClientMeta(quiz);
+            const isPractice = meta.mode === 'practice';
+            const displayDesc = meta.cleanDescription || 'Bài kiểm tra ôn tập và đánh giá kiến thức.';
             const duration = quiz.durationMinutes ?? 15;
             const isHighlighted = highlightedId === quiz.id;
+            const qzSet = meta.quizSettings;
+            const hasSettingNotes =
+              qzSet.passingScore !== 50 || !qzSet.shuffleQuestions || !qzSet.shuffleOptions;
             return (
               <div
                 key={quiz.id}
@@ -363,6 +369,14 @@ function QuizzesListContent() {
                             Bài kiểm tra
                           </>
                         )}
+                      </span>
+                    )}
+                    {quiz.isPublished && qzSet.examSecurity && (
+                      <span className="badge-sec" title="Bật bảo mật chống quay cóp">
+                        <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.3" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                          <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
+                        </svg>
+                        Chống quay cóp
                       </span>
                     )}
                   </div>
@@ -412,11 +426,14 @@ function QuizzesListContent() {
                   </div>
                 )}
 
-                {(quiz.maxAttempts || quiz.opensAt || quiz.deadline) && (
+                {(quiz.maxAttempts || quiz.opensAt || quiz.deadline || hasSettingNotes) && (
                   <div className="qz-limits">
                     {quiz.opensAt && <span>Mở: {new Date(quiz.opensAt).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })}</span>}
                     {quiz.deadline && <span>Đóng: {new Date(quiz.deadline).toLocaleString('vi-VN', { dateStyle: 'short', timeStyle: 'short' })}</span>}
                     {quiz.maxAttempts && <span>Tối đa {quiz.maxAttempts} lượt</span>}
+                    {qzSet.passingScore !== 50 && <span>Đạt ≥ {qzSet.passingScore}%</span>}
+                    {!qzSet.shuffleQuestions && <span>Giữ thứ tự câu</span>}
+                    {!qzSet.shuffleOptions && <span>Giữ thứ tự đáp án</span>}
                   </div>
                 )}
 

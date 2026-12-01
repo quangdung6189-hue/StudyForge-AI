@@ -475,10 +475,22 @@
   color: var(--ux-accent);
   border: 1px solid color-mix(in srgb, var(--ux-accent) 32%, transparent);
 }
+.badge-sec {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: color-mix(in srgb, var(--ux-warn) 14%, transparent);
+  color: var(--ux-warn);
+  border: 1px solid color-mix(in srgb, var(--ux-warn) 32%, transparent);
+}
 
 .sf-dialog.qz-modal {
-  width: min(580px, 100%);
-  max-width: 580px;
+  width: min(640px, 100%);
+  max-width: 640px;
   max-height: 90dvh;
   padding: 0;
   overflow: hidden;
@@ -522,7 +534,15 @@
   overflow-y: auto;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 18px;
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+.qz-modal-body::-webkit-scrollbar,
+.qz-tabs::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
 }
 .qz-mode-grid {
   display: grid;
@@ -612,6 +632,147 @@
   height: 17px;
   accent-color: var(--ux-accent);
   cursor: pointer;
+}
+
+.qz-section-card {
+  padding: 16px;
+  border-radius: 16px;
+  background: var(--ux-surface-2);
+  border: 1px solid var(--ux-line);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.qz-security-box {
+  transition: border-color .2s var(--ux-ease-color), background-color .2s var(--ux-ease-color), box-shadow .25s var(--ux-ease-out);
+}
+.qz-security-box.is-highlighted {
+  border-color: color-mix(in srgb, var(--ux-accent) 42%, var(--ux-line-2));
+  background: color-mix(in srgb, var(--ux-accent) 6%, var(--ux-surface));
+  box-shadow: 0 6px 20px -14px var(--ux-brand-glow);
+}
+.qz-section-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.qz-section-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--ux-ink);
+}
+.qz-section-sub {
+  margin: 3px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--ux-ink-3);
+}
+.qz-sec-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 800;
+  background: var(--ux-accent-soft);
+  color: var(--ux-accent-text);
+  border: 1px solid color-mix(in srgb, var(--ux-accent) 26%, transparent);
+  white-space: nowrap;
+}
+.qz-switch-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.qz-switch-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--ux-surface);
+  border: 1px solid var(--ux-line);
+  cursor: pointer;
+  min-height: 44px;
+  transition: border-color .2s var(--ux-ease-color), background-color .2s var(--ux-ease-color);
+}
+.qz-switch-row:hover {
+  border-color: color-mix(in srgb, var(--ux-accent) 36%, var(--ux-line-2));
+}
+.qz-switch-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.qz-switch-text strong {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--ux-ink);
+}
+.qz-switch-text small {
+  font-size: 11.5px;
+  line-height: 1.4;
+  color: var(--ux-ink-3);
+}
+.qz-switch {
+  appearance: none;
+  -webkit-appearance: none;
+  position: relative;
+  flex: none;
+  width: 42px;
+  height: 24px;
+  border-radius: 999px;
+  background: var(--ux-surface-3);
+  border: 1px solid var(--ux-line-2);
+  cursor: pointer;
+  transition: background-color .2s var(--ux-ease-color), border-color .2s var(--ux-ease-color);
+}
+.qz-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: #ffffff;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, .24);
+  transition: transform .24s var(--ux-spring-pop);
+}
+.qz-switch:checked {
+  background: var(--ux-accent);
+  border-color: var(--ux-accent);
+}
+.qz-switch:checked::after {
+  transform: translateX(18px);
+}
+.qz-switch:focus-visible {
+  outline: 2px solid var(--ux-accent);
+  outline-offset: 2px;
+}
+.qz-inline-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: 10px;
+}
+.qz-inline-field {
+  display: grid;
+  gap: 6px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ux-ink-2);
+}
+.qz-inline-field small {
+  font-size: 11.5px;
+  font-weight: 500;
+  color: var(--ux-ink-3);
 }
 
 .qz-edit-link {

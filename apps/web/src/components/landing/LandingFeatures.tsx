@@ -74,7 +74,7 @@ export function LandingFeatures() {
             <Link href="/sign-in" className="sf-btn sf-btn-primary sf-btn-md">
               Tạo tài khoản / Đăng nhập
             </Link>
-            <Link href="/quizzes/take" className="sf-btn sf-btn-ghost sf-btn-md">
+            <Link href="/vao-thi" className="sf-btn sf-btn-ghost sf-btn-md">
               Vào phòng thi
             </Link>
           </div>
