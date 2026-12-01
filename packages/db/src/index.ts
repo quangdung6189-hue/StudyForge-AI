@@ -132,7 +132,10 @@ export async function transaction<T>(
   options?: { isolationLevel?: Prisma.TransactionIsolationLevel; timeout?: number; maxWait?: number }
 ): Promise<T> {
   const isSqlite = !process.env.DATABASE_URL || process.env.DATABASE_URL.startsWith('file:');
-  const isolationLevel = isSqlite ? 'Serializable' : (options?.isolationLevel ?? 'ReadCommitted');
+  // PostgreSQL already defaults to READ COMMITTED; sending it again costs one extra
+  // network round trip per transaction, so only send a level that differs.
+  const requested = options?.isolationLevel;
+  const isolationLevel = isSqlite ? 'Serializable' : requested && requested !== 'ReadCommitted' ? requested : undefined;
   const timeout = options?.timeout ?? 15000;
   const maxWait = options?.maxWait ?? 15000;
 

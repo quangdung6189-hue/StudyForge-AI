@@ -2,6 +2,8 @@ generator client {
   provider = "prisma-client-js"
   output   = "../.generated/postgres"
   binaryTargets = ["native", "rhel-openssl-3.0.x", "debian-openssl-3.0.x"]
+  // One SQL round trip per query with nested include/select instead of one per relation.
+  previewFeatures = ["relationJoins"]
 }
 
 datasource db {
