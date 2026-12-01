@@ -16,13 +16,19 @@ export async function POST(req: Request) {
       limit: rateLimitFor('ai'),
     });
     const parsed = QuizGenerateSchema.safeParse(await req.json());
-    if (!parsed.success) return NextResponse.json({ error: { code: 'INVALID_INPUT', message: 'Chọn dạng câu hỏi, số câu từ 1–100 và cấu hình hợp lệ.' } }, { status: 400 });
+    if (!parsed.success) return NextResponse.json({ error: { code: 'INVALID_INPUT', message: 'Kiểm tra tài liệu, dạng câu hỏi và cấu hình của chế độ đã chọn.' } }, { status: 400 });
     const input = parsed.data;
     if (input.mode === 'ai_generate' && input.questionCount < input.types.length) return NextResponse.json({ error: { code: 'INVALID_INPUT', message: 'Số câu phải đủ cho mỗi dạng đã chọn ít nhất một câu.' } }, { status: 400 });
     const doc = await getOwnedDocument(user.id, input.documentId);
     if (doc.status !== 'ready') return NextResponse.json({ error: { code: 'DOCUMENT_NOT_READY', message: 'Tài liệu chưa đọc xong hoặc cần OCR. Hãy kiểm tra văn bản trước.' } }, { status: 409 });
     const params = { ...input, documentTitle: doc.title, rawText: doc.rawText, chunks: doc.chunks, cacheScope: `${user.id}:${doc.id}:${doc.revision}`, signal: req.signal };
-    const result = (questions: Awaited<ReturnType<typeof generateQuizQuestions>>) => ({ documentTitle: doc.title, questions, warnings: questions.length < input.questionCount ? [`Tài liệu chỉ có ${questions.length} câu phù hợp; đã giữ nguyên số câu tìm thấy.`] : [] });
+    const result = (questions: Awaited<ReturnType<typeof generateQuizQuestions>>) => ({
+      documentTitle: doc.title,
+      questions,
+      warnings: input.mode !== 'ai_analyze' && questions.length < input.questionCount
+        ? [`Tài liệu chỉ có ${questions.length} câu phù hợp; đã giữ nguyên số câu tìm thấy.`]
+        : [],
+    });
     if (new URL(req.url).searchParams.get('stream') === '1') {
       const abort = new AbortController(), encoder = new TextEncoder();
       let open = true;

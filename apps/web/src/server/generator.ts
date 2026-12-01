@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { gatewayFromEnv, AIGatewayError } from '@studyforge/ai';
 import { assertCitations } from '@studyforge/core';
-import { DifficultySchema, QuestionTypeSchema, QuestionListSchema, SourceRefSchema, type FullQuestionDTO, type QuestionType } from '@studyforge/contracts';
+import { DifficultySchema, MAX_QUIZ_QUESTIONS, QuestionTypeSchema, QuestionListSchema, SourceRefSchema, type FullQuestionDTO, type QuestionType } from '@studyforge/contracts';
 import { detectSourceQuestions, selectSourceQuestions, type SourceQuestion } from './question-sections';
 import { cachedGeneration, freshQuestionIdentities, generationCacheKey } from './generation-cache';
 import { sourceQuiz } from './quiz-from-exam';
@@ -21,41 +21,44 @@ export type GenerationProgress = { completed: number; total: number; cached: num
 type Params = {
   documentTitle: string; rawText?: string | null;
   chunks: Array<{ id: string; chunkIndex: number; content: string }>;
-  mode: 'extract_existing' | 'ai_generate' | 'source_only' | 'ai_analyze'; questionCount: number; types: QuestionType[];
+  types: QuestionType[];
   difficultyDistribution?: { recognition: number; comprehension: number; application: number };
   /** ai_generate blueprint: exact number of questions per (type, level) cell. */
   matrix?: { type: QuestionType; difficulty: FullQuestionDTO['difficulty']; count: number }[];
   signal?: AbortSignal; onProgress?: (progress: GenerationProgress) => void; cacheScope?: string;
-  batchSource?: SourceQuestion[]; plannedTypes?: QuestionType[]; plannedDifficulties?: FullQuestionDTO['difficulty'][];
+};
+type CountedParams = Params & { mode: 'extract_existing' | 'ai_generate' | 'source_only'; questionCount: number };
+type AnalyzeParams = Params & { mode: 'ai_analyze'; questionCount?: number };
+type BatchParams = Params & {
+  mode: 'extract_existing' | 'ai_generate';
+  batchSource: SourceQuestion[];
+  plannedTypes: QuestionType[];
+  plannedDifficulties: FullQuestionDTO['difficulty'][];
 };
 
-export async function generateQuizQuestions(params: Params): Promise<FullQuestionDTO[]> {
+export async function generateQuizQuestions(params: CountedParams | AnalyzeParams): Promise<FullQuestionDTO[]> {
+  params.signal?.throwIfAborted();
   if (params.mode === 'source_only') {
     try { const questions = sourceQuiz(params); params.onProgress?.({ completed: questions.length, total: questions.length, cached: 0, stage: 'complete' }); return questions; }
     catch(error) { throw new AIGatewayError('INVALID_OUTPUT', (error as Error).message); }
   }
-  if (params.mode === 'ai_analyze') {
-    params.signal?.throwIfAborted();
-    if (!params.chunks.length) throw new AIGatewayError('INVALID_OUTPUT', 'Văn bản chưa đọc được. Hãy đọc lại tài liệu.');
-    // One typed gateway path: preserve detected stems/options and verified keys, solve only
-    // missing answers/solutions, validate citations and label suggestions server-side.
-    return generateQuizQuestions({ ...params, mode: 'extract_existing' });
-  }
   if (!params.chunks.length || params.chunks.some(chunk => chunk.content.length > 160_000)) throw new AIGatewayError('INVALID_OUTPUT', 'Văn bản chưa đọc được hoặc chưa được chia đoạn. Hãy đọc lại tài liệu.');
-  const source = params.mode === 'extract_existing' ? selectSourceQuestions(detectSourceQuestions(params.rawText ?? params.chunks.map(c => c.content).join('\n')), params.types, params.questionCount) : [];
-  if (params.mode === 'extract_existing' && !source.length) throw new AIGatewayError('INVALID_OUTPUT', 'Chưa nhận diện được câu có sẵn thuộc dạng đã chọn. Hãy kiểm tra phần phân loại trong Tài liệu học tập.');
+  const extracting = params.mode !== 'ai_generate';
+  const candidates = extracting ? detectSourceQuestions(params.rawText ?? params.chunks.map(c => c.content).join('\n')) : [];
+  const source = params.mode === 'ai_analyze'
+    ? candidates.filter(question => params.types.includes(question.type))
+    : params.mode === 'extract_existing' ? selectSourceQuestions(candidates, params.types, params.questionCount) : [];
+  if (extracting && !source.length) throw new AIGatewayError('INVALID_OUTPUT', 'Chưa nhận diện được câu có sẵn thuộc dạng đã chọn. Hãy kiểm tra phần phân loại trong Tài liệu học tập.');
+  if (source.length > MAX_QUIZ_QUESTIONS) throw new AIGatewayError('INVALID_OUTPUT', `Tài liệu có ${source.length} câu phù hợp, vượt giới hạn ${MAX_QUIZ_QUESTIONS} câu mỗi đề. Hãy tách tài liệu hoặc chọn ít dạng câu hơn.`);
   // A matrix fixes every slot's type and level exactly; otherwise types rotate and levels follow the distribution.
   const blueprint = params.mode === 'ai_generate' && params.matrix?.some(cell => cell.count > 0)
     ? params.matrix.flatMap(cell => Array.from({ length: cell.count }, () => ({ type: cell.type, difficulty: cell.difficulty })))
     : null;
-  const total = params.mode === 'extract_existing' ? source.length : blueprint ? blueprint.length : params.questionCount;
-  const types = source.length ? source.map(q => q.type) : blueprint ? blueprint.map(slot => slot.type) : Array.from({ length: total }, (_, i) => params.types[i % params.types.length]);
-  const distribution = params.difficultyDistribution ?? { recognition: 40, comprehension: 40, application: 20 };
-  const levels = ['recognition', 'comprehension', 'application'] as const;
-  const quotas = levels.map(level => total * distribution[level] / 100), counts = quotas.map(Math.floor);
-  const rank = quotas.map((q, i) => ({ i, fraction: q - counts[i] })).sort((a, b) => b.fraction - a.fraction);
-  for (let i = 0, rest = total - counts.reduce((a, b) => a + b, 0); i < rest; i++) counts[rank[i].i]++;
-  const difficulties = blueprint ? blueprint.map(slot => slot.difficulty) : levels.flatMap((level, i) => Array.from({ length: counts[i] }, () => level));
+  const total = params.mode === 'ai_generate' ? blueprint?.length ?? params.questionCount : source.length;
+  const types = extracting ? source.map(q => q.type) : blueprint ? blueprint.map(slot => slot.type) : Array.from({ length: total }, (_, i) => params.types[i % params.types.length]);
+  const difficulties = extracting ? [] : blueprint
+    ? blueprint.map(slot => slot.difficulty)
+    : distributeDifficulty(total, params.difficultyDistribution);
   const batches = Array.from({ length: Math.ceil(total / 3) }, (_, i) => ({ start: i * 3, count: Math.min(3, total - i * 3) }));
   const output: FullQuestionDTO[][] = new Array(batches.length);
   let completed = 0, cached = 0, cursor = 0, failed = false;
@@ -66,8 +69,8 @@ export async function generateQuizQuestions(params: Params): Promise<FullQuestio
       const index = cursor++, batch = batches[index];
       const batchSource = source.slice(batch.start, batch.start + batch.count);
       const chunks = selectContext(params.chunks, batchSource, index, batches.length);
-      const settings = { ...params, onProgress: undefined, chunks, questionCount: batch.count, batchSource, plannedTypes: types.slice(batch.start, batch.start + batch.count), plannedDifficulties: difficulties.slice(batch.start, batch.start + batch.count) };
-      const key = generationCacheKey({ version: 'studyforge-batched-3', scope: params.cacheScope, title: params.documentTitle, model: process.env.AI_MODEL_GENERATE || 'ag/gemini-3.8-flash-high', mode: params.mode, chunks, source: batchSource, types: settings.plannedTypes, levels: settings.plannedDifficulties });
+      const settings: BatchParams = { ...params, mode: extracting ? 'extract_existing' : 'ai_generate', onProgress: undefined, chunks, batchSource, plannedTypes: types.slice(batch.start, batch.start + batch.count), plannedDifficulties: difficulties.slice(batch.start, batch.start + batch.count) };
+      const key = generationCacheKey({ version: 'studyforge-batched-3', scope: params.cacheScope, title: params.documentTitle, model: process.env.AI_MODEL_GENERATE || 'ag/gemini-3.8-flash-high', mode: settings.mode, chunks, source: batchSource, types: settings.plannedTypes, levels: settings.plannedDifficulties });
       params.onProgress?.({ completed, total, cached, stage: 'generating' });
       let result;
       try { result = await cachedGeneration(key, params.chunks, () => generateBatch(settings)); }
@@ -81,6 +84,14 @@ export async function generateQuizQuestions(params: Params): Promise<FullQuestio
   QuestionListSchema.parse(questions); assertCitations(questions, params.chunks);
   if (new Set(questions.map(q => q.stem.toLocaleLowerCase('vi').replace(/\s+/g, ' ').trim())).size !== questions.length) throw new AIGatewayError('INVALID_OUTPUT', 'Có câu trùng giữa các nhóm. Hãy điều chỉnh dạng hoặc số câu.');
   return questions;
+}
+
+function distributeDifficulty(total: number, distribution = { recognition: 40, comprehension: 40, application: 20 }) {
+  const levels = ['recognition', 'comprehension', 'application'] as const;
+  const quotas = levels.map(level => total * distribution[level] / 100), counts = quotas.map(Math.floor);
+  const rank = quotas.map((q, i) => ({ i, fraction: q - counts[i] })).sort((a, b) => b.fraction - a.fraction);
+  for (let i = 0, rest = total - counts.reduce((a, b) => a + b, 0); i < rest; i++) counts[rank[i].i]++;
+  return levels.flatMap((level, i) => Array.from({ length: counts[i] }, () => level));
 }
 
 function selectContext(chunks: Params['chunks'], source: SourceQuestion[], batch: number, batchCount: number) {
@@ -103,22 +114,12 @@ function selectContext(chunks: Params['chunks'], source: SourceQuestion[], batch
   return chunks.filter((_, i) => selected.has(i));
 }
 
-async function generateBatch(params: Params): Promise<FullQuestionDTO[]> {
-  const { chunks, mode, questionCount, types } = params;
+async function generateBatch(params: BatchParams): Promise<FullQuestionDTO[]> {
+  const { chunks, mode, batchSource: source, plannedTypes: slots, plannedDifficulties: difficulties } = params;
   if (!chunks.length || chunks.every(c => !c.content.trim())) throw new AIGatewayError('INVALID_OUTPUT', 'Tài liệu chưa có văn bản. Hãy kiểm tra kết quả đọc tài liệu trước.');
   const context = chunks.map(c => `[Chunk ${c.id}]\n${c.content}`).join('\n\n');
   // Never silently discard the end of an exam, where short-answer sections often occur.
   if (context.length > 160_000) throw new AIGatewayError('INVALID_OUTPUT', 'Tài liệu quá dài cho một lần tạo đề. Hãy tách thành các phần nhỏ hơn.');
-  const source = mode === 'extract_existing' ? params.batchSource ?? selectSourceQuestions(detectSourceQuestions(params.rawText ?? chunks.map(c => c.content).join('\n')), types, questionCount) : [];
-  if (mode === 'extract_existing' && !source.length) throw new AIGatewayError('INVALID_OUTPUT', 'Chưa nhận diện được câu có sẵn thuộc dạng đã chọn. Hãy kiểm tra văn bản Câu 1, Câu 2… hoặc chọn AI tạo câu mới.');
-  const slots = mode === 'extract_existing' ? source.map(q => q.type) : params.plannedTypes ?? Array.from({ length: questionCount }, (_, i) => types[i % types.length]);
-  const distribution = params.difficultyDistribution ?? { recognition: 40, comprehension: 40, application: 20 };
-  const levels = ['recognition', 'comprehension', 'application'] as const;
-  const quotas = levels.map(level => ({ level, exact: slots.length * distribution[level] / 100 }));
-  const counts = quotas.map(q => Math.floor(q.exact));
-  const ranked = quotas.map((q, i) => ({ i, remainder: q.exact - counts[i] })).sort((a, b) => b.remainder - a.remainder);
-  for (let i = 0, remaining = slots.length - counts.reduce((a, b) => a + b, 0); i < remaining; i++) counts[ranked[i].i]++;
-  const difficulties = params.plannedDifficulties ?? levels.flatMap((level, i) => Array.from({ length: counts[i] }, () => level));
   const plan = slots.map((type, slot) => ({ slot, type, ...(source[slot] ? { original: source[slot] } : { difficulty: difficulties[slot] }) }));
   const local = new Map<number, FullQuestionDTO>();
   source.forEach((q, slot) => {

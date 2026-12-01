@@ -77,7 +77,8 @@ export const QuestionSchema = z.strictObject({
     ctx.addIssue({ code: 'custom', message: 'Invalid choice question answer key' });
   }
 });
-export const QuestionListSchema = z.array(QuestionSchema).min(1).max(100).superRefine((questions, ctx) => {
+export const MAX_QUIZ_QUESTIONS = 100;
+export const QuestionListSchema = z.array(QuestionSchema).min(1).max(MAX_QUIZ_QUESTIONS).superRefine((questions, ctx) => {
   const ids = new Set<string>();
   for (const q of questions) {
     for (const id of [q.id, ...q.options.map(o => o.id)]) {
@@ -100,17 +101,23 @@ export const StudentAttemptQuestionSchema = z.strictObject({
   audioUrl: z.string().max(200).optional(),
 });
 export type StudentAttemptQuestionDTO = z.infer<typeof StudentAttemptQuestionSchema>;
-export const QuizGenerateSchema = z.strictObject({
+const QuizGenerateBaseSchema = z.strictObject({
   documentId: IdSchema,
-  mode: z.enum(['extract_existing', 'ai_generate', 'source_only', 'ai_analyze']),
-  questionCount: z.number().int().min(1).max(100),
+  questionCount: z.number().int().min(1).max(MAX_QUIZ_QUESTIONS),
   types: z.array(QuestionTypeSchema).min(1).max(5).refine(v => new Set(v).size === v.length),
   difficultyDistribution: z.strictObject({ recognition: z.number().min(0).max(100), comprehension: z.number().min(0).max(100), application: z.number().min(0).max(100) })
     .refine(v => Math.abs(v.recognition + v.comprehension + v.application - 100) < 0.001, 'Distribution must total 100').optional(),
-  // Exact blueprint (ai_generate): how many questions of each type at each cognitive level.
-  matrix: z.array(z.strictObject({ type: QuestionTypeSchema, difficulty: DifficultySchema, count: z.number().int().min(0).max(100) })).max(15).optional(),
-}).superRefine((v, ctx) => {
-  if (!v.matrix) return;
+});
+export const QuizGenerateSchema = z.discriminatedUnion('mode', [
+  // Accept old client payloads; analysis derives its count and levels from the source.
+  QuizGenerateBaseSchema.extend({ mode: z.literal('ai_analyze'), questionCount: QuizGenerateBaseSchema.shape.questionCount.optional() }),
+  QuizGenerateBaseSchema.extend({ mode: z.enum(['extract_existing', 'source_only']) }),
+  QuizGenerateBaseSchema.extend({
+    mode: z.literal('ai_generate'),
+    matrix: z.array(z.strictObject({ type: QuestionTypeSchema, difficulty: DifficultySchema, count: z.number().int().min(0).max(MAX_QUIZ_QUESTIONS) })).max(15).optional(),
+  }),
+]).superRefine((v, ctx) => {
+  if (v.mode !== 'ai_generate' || !v.matrix) return;
   const total = v.matrix.reduce((sum, cell) => sum + cell.count, 0);
   if (total !== v.questionCount || v.matrix.some(cell => cell.count > 0 && !v.types.includes(cell.type))) ctx.addIssue({ code: 'custom', message: 'Matrix must use the selected types and total questionCount' });
 });

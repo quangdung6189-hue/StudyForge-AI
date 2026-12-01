@@ -1,6 +1,6 @@
 import { transaction } from '@studyforge/db';
 import { ResetPasswordSchema } from '@studyforge/contracts';
-import { hashPassword, hashToken } from '@/server/auth';
+import { hashPassword, hashToken, invalidateSessionCache } from '@/server/auth';
 import { apiError, invalid, ok } from '@/server/http';
 import { enforceRateLimit, extractClientIp, rateLimitFor } from '@/server/rate-limit';
 
@@ -57,6 +57,7 @@ export async function POST(req: Request) {
         },
       });
       await tx.session.deleteMany({ where: { userId: user.id } });
+      invalidateSessionCache({ userId: user.id });
     });
 
     return ok({ success: true, message: 'Đặt lại mật khẩu thành công. Vui lòng đăng nhập lại.' });

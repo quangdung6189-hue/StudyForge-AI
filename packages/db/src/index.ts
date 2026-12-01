@@ -80,17 +80,18 @@ function createClient(): PrismaClient {
     const runtimeUrl = runtimeDatabaseUrl(url);
     const parsed = new URL(runtimeUrl);
 
-    // If explicitly requested via DATABASE_TRANSPORT=websocket, try Neon WebSocket adapter
-    if (process.env.DATABASE_TRANSPORT === 'websocket' && parsed.hostname.endsWith('.neon.tech')) {
+    // Default to Neon WebSocket pooling for ~4x lower query round-trip latency unless DATABASE_TRANSPORT=tcp.
+    if (process.env.DATABASE_TRANSPORT !== 'tcp' && parsed.hostname.endsWith('.neon.tech')) {
       try {
         neonConfig.webSocketConstructor = WebSocket;
+        const poolLimit = Math.max(10, Math.min(25, Number(parsed.searchParams.get('connection_limit')) || 15));
         return new NeonClient({
           adapter: new PrismaNeon(
             {
               connectionString: runtimeUrl,
-              max: Number(parsed.searchParams.get('connection_limit')) || 5,
+              max: poolLimit,
               connectionTimeoutMillis: (Number(parsed.searchParams.get('connect_timeout')) || 15) * 1000,
-              idleTimeoutMillis: 30000,
+              idleTimeoutMillis: 60000,
             },
             { schema: parsed.searchParams.get('schema') ?? 'public' }
           ),

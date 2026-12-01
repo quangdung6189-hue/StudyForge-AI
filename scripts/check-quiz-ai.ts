@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { generateQuizQuestions, GenerationOutputSchema, ExtractionOutputSchema } from '../apps/web/src/server/generator';
 
 config({ quiet: true });
+const mode = process.argv.includes('--analyze') ? 'ai_analyze' : process.argv.includes('--extract') ? 'extract_existing' : 'ai_generate';
 const configured = ['AI_BASE_URL', 'AI_API_KEY', 'AI_MODEL_GENERATE', 'AI_MODEL_REVIEW'].every(key => Boolean(process.env[key]));
 console.log(JSON.stringify({ configured, missing: ['AI_BASE_URL', 'AI_API_KEY', 'AI_MODEL_GENERATE', 'AI_MODEL_REVIEW'].filter(key => !process.env[key]) }));
 if (!configured) process.exit(2);
@@ -19,7 +20,7 @@ if (process.argv.includes('--diagnose')) {
         if (typeof content === 'string') {
           try {
             const parsed = JSON.parse(content);
-            const result = (process.argv.includes('--extract') ? ExtractionOutputSchema : GenerationOutputSchema).safeParse(Array.isArray(parsed) ? { questions: parsed } : parsed);
+            const result = (mode === 'ai_generate' ? GenerationOutputSchema : ExtractionOutputSchema).safeParse(Array.isArray(parsed) ? { questions: parsed } : parsed);
             validation = result.success ? 'valid' : result.error.issues.map(issue => ({ path: issue.path.join('.'), code: issue.code, message: issue.message }));
           } catch { validation = { fenced: /^\s*```/.test(content), contentLength: content.length }; }
         }
@@ -43,7 +44,8 @@ b) Kết quả bằng 5.
 PHẦN III. Trả lời ngắn
 Câu 1. Tính 2 + 2.`;
 async function main() { try {
-  const questions = await generateQuizQuestions({ documentTitle: 'Kiểm tra bộ tạo đề', rawText: content, chunks: [{ id: randomUUID(), chunkIndex: 0, content }], mode: process.argv.includes('--extract') ? 'extract_existing' : 'ai_generate', questionCount: 3, types: ['single', 'boolean', 'short'] });
+  const questions = await generateQuizQuestions({ documentTitle: 'Kiểm tra bộ tạo đề', rawText: content, chunks: [{ id: randomUUID(), chunkIndex: 0, content }], ...(mode === 'ai_analyze' ? { mode } : { mode, questionCount: 3 }), types: ['single', 'boolean', 'short'] });
+  if (mode === 'ai_analyze' && questions.length !== 4) throw new Error(`Cần đủ 4 câu/nhận định từ đề mẫu, nhận được ${questions.length}.`);
   console.log(JSON.stringify({ success: true, count: questions.length, types: questions.map(q => q.type), detailedSolutions: questions.every(q => q.explanation.includes('Bước 2:')), citations: questions.every(q => q.sourceRefs.length > 0), reviewRequired: questions.every(q => !q.reviewed) }));
 } catch (error) {
   console.log(JSON.stringify({ success: false, code: (error as { code?: string }).code ?? 'ERROR', message: (error as Error).message }));

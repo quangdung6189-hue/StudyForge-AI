@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState, type CSSProperties } from 'react';
 import { useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import type { DocumentDTO, FullQuestionDTO, QuestionType } from '@studyforge/contracts';
+import { MAX_QUIZ_QUESTIONS, type DocumentDTO, type FullQuestionDTO, type QuestionType } from '@studyforge/contracts';
 import { CodeExamStudio } from './CodeExamStudio';
 import { StemFormulaToolbar } from './StemFormulaToolbar';
 import { MathText } from '@/components/common/MathText';
@@ -25,7 +25,7 @@ const typeInfo: { type: QuestionType; title: string; hint: string; icon: string 
   { type: 'fill', title: 'Điền từ', hint: 'Hoàn thành chỗ trống', icon: '…' },
 ];
 const label = (type: string) => TYPE_LABELS[type] ?? type;
-type Analysis = { counts: Record<QuestionType, number>; total: number; status: string };
+type Analysis = { counts: Record<QuestionType, number>; total: number; unsupported?: unknown[] };
 type Published = { shareCode: string; shareUrl: string };
 type Progress = { completed: number; total: number; cached: number; stage: string };
 
@@ -100,10 +100,8 @@ export function LucianQuizBuilder() {
   const [mediaMap, setMediaMap] = useState<Record<number, string>>({});
   const [title, setTitle] = useState('');
   const [mode, setMode] = useState<'ai_analyze' | 'code_editor'>(searchParams.get('draftId') ? 'code_editor' : 'ai_analyze');
-  const [types, setTypes] = useState<QuestionType[]>(['single', 'boolean', 'short']);
-  const [count, setCount] = useState(6);
+  const [types, setTypes] = useState<QuestionType[]>(typeInfo.map(item => item.type));
   const [minutes, setMinutes] = useState(15);
-  const [difficulty, setDifficulty] = useState('balanced');
   const [analysis, setAnalysis] = useState<Analysis | null>(null);
   const [analysisLoading, setAnalysisLoading] = useState(false);
   const [docsLoading, setDocsLoading] = useState(true);
@@ -199,7 +197,7 @@ export function LucianQuizBuilder() {
   const found = types.reduce((total, type) => total + (analysis?.counts[type] ?? 0), 0);
   const ready = documents.find(d => d.id === documentId)?.status === 'ready';
   const blueprintTotal = matrixTotal(matrix, types);
-  const valid = title.trim().length > 0 && Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440 && types.length > 0 && (source === 'matrix' ? blueprintTotal >= 1 && blueprintTotal <= 100 : Number.isInteger(count) && count >= 1 && count <= 100);
+  const valid = ready && !analysisLoading && title.trim().length > 0 && Number.isInteger(minutes) && minutes >= 1 && minutes <= 1440 && types.length > 0 && (source === 'matrix' ? blueprintTotal >= 1 && blueprintTotal <= MAX_QUIZ_QUESTIONS : found >= 1 && found <= MAX_QUIZ_QUESTIONS);
   const reviewed = questions.filter(q => q.reviewed).length;
   const allReviewed = questions.length > 0 && reviewed === questions.length;
   const move = (next: number) => { setError(''); setStep(next); };
@@ -219,15 +217,13 @@ export function LucianQuizBuilder() {
     setBusy(true); setError(''); setWarnings([]);
     const usingMatrix = source === 'matrix';
     const cells = matrixCells(matrix, types);
-    const planned = usingMatrix ? blueprintTotal : count;
-    setProgress({ completed: 0, total: planned, cached: 0, stage: 'preparing' });
+    setProgress({ completed: 0, total: usingMatrix ? blueprintTotal : found, cached: 0, stage: 'preparing' });
     const abort = new AbortController(); generationAbort.current = abort;
     try {
-      const distribution = difficulty === 'foundation' ? { recognition: 60, comprehension: 30, application: 10 } : difficulty === 'challenge' ? { recognition: 20, comprehension: 30, application: 50 } : { recognition: 40, comprehension: 40, application: 20 };
       const usedTypes = types.filter(t => cells.some(c => c.type === t));
       const body = usingMatrix
         ? { documentId, mode: 'ai_generate', questionCount: blueprintTotal, types: usedTypes, matrix: cells }
-        : { documentId, mode: 'ai_analyze', questionCount: count, types, difficultyDistribution: distribution };
+        : { documentId, mode: 'ai_analyze', types };
       const result = await streamGeneration(body, abort.signal, setProgress);
       setQuestions(result.questions); setWarnings(result.warnings ?? []); setSavedId(''); requestId.current = crypto.randomUUID(); setSaveNotice(''); setReviewPage(0); setFilter('all'); move(2);
     } catch (err) { setError(abort.signal.aborted ? 'Đã dừng. Các nhóm đã hoàn tất được giữ lại; bấm thử lại để tiếp tục.' : (err as Error).message); } finally { generationAbort.current = null; setBusy(false); }
@@ -332,26 +328,19 @@ export function LucianQuizBuilder() {
                 {source === 'matrix' && <MatrixEditor types={types} matrix={matrix} onChange={setMatrix} />}
 
                 <div className="studio-grid">
-                  {source === 'analyze' ? <label className="studio-label">
-                    Số câu hỏi cần tạo
-                    <input className="studio-input" type="number" min={1} max={100} required value={count || ''} onChange={event => setCount(Number(event.target.value))}/>
-                  </label> : <div className="studio-label">Tổng số câu theo ma trận<div className="studio-input" style={{ display: 'flex', alignItems: 'center', fontWeight: 800 }}>{blueprintTotal} câu</div></div>}
+                  {source === 'matrix' && <div className="studio-label">Tổng số câu theo ma trận<div className="studio-input" style={{ display: 'flex', alignItems: 'center', fontWeight: 800 }}>{blueprintTotal} câu</div></div>}
                   <label className="studio-label">
                     Thời gian làm bài (phút)
                     <input className="studio-input" type="number" min={1} max={1440} required value={minutes || ''} onChange={event => setMinutes(Number(event.target.value))}/>
                   </label>
                 </div>
 
-                {source === 'analyze' && <><label className="studio-label" htmlFor="difficulty">Mức độ phân bố đề</label>
-                <select id="difficulty" className="studio-input" value={difficulty} onChange={event => setDifficulty(event.target.value)}>
-                  <option value="balanced">Cân bằng · 40% nhận biết / 40% thông hiểu / 20% vận dụng</option>
-                  <option value="foundation">Củng cố · 60% nhận biết / 30% thông hiểu / 10% vận dụng</option>
-                  <option value="challenge">Thử thách · 20% nhận biết / 30% thông hiểu / 50% vận dụng</option>
-                </select></>}
-
-                {source === 'analyze' && <div className="studio-analysis">
-                  <b>Cơ chế tự động giải và đối chiếu nguồn</b>
-                  <p>Hệ thống sẽ rà soát toàn bộ tài liệu đã chọn. Nếu câu hỏi đã có sẵn đáp án thì giữ nguyên căn cứ; nếu <b>chưa có đáp án</b>, AI sẽ tự động giải đáp án, nêu rõ bước giải chi tiết và trích dẫn trang tài liệu liên quan.</p>
+                {source === 'analyze' && <div className="studio-analysis" aria-live="polite">
+                  <b>{analysisLoading ? 'Đang nhận diện câu hỏi…' : `Tự động nhận diện: ${found} câu / nhận định phù hợp`}</b>
+                  <p>Giữ thứ tự câu trong tài liệu và đáp án gốc đã xác minh. AI đánh giá độ khó từng câu và gợi ý lời giải cần duyệt, không ép theo tỷ lệ.</p>
+                  {!analysisLoading && found === 0 && <p>Không có câu nhận diện được thuộc dạng đã chọn. Kiểm tra tài liệu, chọn dạng khác hoặc dùng chế độ sinh câu mới.</p>}
+                  {found > MAX_QUIZ_QUESTIONS && <p>Tối đa {MAX_QUIZ_QUESTIONS} câu mỗi đề. Hãy tách tài liệu hoặc chọn ít dạng câu hơn.</p>}
+                  {analysis?.unsupported?.length ? <p>Có {analysis.unsupported.length} câu cần kiểm tra dạng trong mục Tài liệu; không tự chuyển thành câu có thể chấm.</p> : null}
                 </div>}
               </fieldset>
 
@@ -359,9 +348,9 @@ export function LucianQuizBuilder() {
                 <div className="studio-working" role="status">
                   <span aria-hidden="true"/>
                   <div>
-                    <b>{progress?.completed ?? 0}/{progress?.total ?? (source === 'matrix' ? blueprintTotal : count)} câu đã {source === 'matrix' ? 'soạn' : 'phân tích'} xong · {elapsed}s</b>
-                    <div>AI đang đánh giá dạng câu và tự động giải các đáp án còn thiếu...</div>
-                    <progress aria-label="Tiến độ tạo đề" value={progress?.completed ?? 0} max={progress?.total || (source === 'matrix' ? blueprintTotal : count)}/>
+                    <b>{progress?.completed ?? 0}/{progress?.total ?? (source === 'matrix' ? blueprintTotal : found)} câu đã {source === 'matrix' ? 'soạn' : 'phân tích'} xong · {elapsed}s</b>
+                    <div>{source === 'matrix' ? 'AI đang soạn câu mới theo ma trận…' : 'AI đang đối chiếu đáp án và bổ sung lời giải…'}</div>
+                    <progress aria-label="Tiến độ tạo đề" value={progress?.completed ?? 0} max={progress?.total || (source === 'matrix' ? blueprintTotal : found)}/>
                     <button type="button" className="studio-back" onClick={() => generationAbort.current?.abort()}>Dừng và giữ tiến độ</button>
                   </div>
                 </div>

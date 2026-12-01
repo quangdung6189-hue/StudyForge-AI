@@ -4,6 +4,7 @@ import { db } from '@studyforge/db';
 import {
   clearSessionCookie,
   hashToken,
+  invalidateSessionCache,
   requireUser,
   SESSION_COOKIE_NAME,
 } from '@/server/auth';
@@ -84,6 +85,7 @@ export async function DELETE(req: Request) {
 
     if (scope === 'all') {
       const result = await db.session.deleteMany({ where: { userId: user.id } });
+      invalidateSessionCache({ userId: user.id });
       await clearSessionCookie();
       return ok({ revoked: result.count, signedOutCurrent: true });
     }
@@ -95,6 +97,7 @@ export async function DELETE(req: Request) {
       const result = await db.session.deleteMany({
         where: { userId: user.id, tokenHash: { not: activeHash } },
       });
+      invalidateSessionCache({ userId: user.id });
       return ok({ revoked: result.count, signedOutCurrent: false });
     }
 
@@ -107,6 +110,7 @@ export async function DELETE(req: Request) {
         throw Object.assign(new Error('Không tìm thấy phiên đăng nhập này.'), { code: 'NOT_FOUND' });
       }
       await db.session.delete({ where: { id: target.id } });
+      invalidateSessionCache({ tokenHash: target.tokenHash });
       const isCurrent = Boolean(activeHash && target.tokenHash === activeHash);
       if (isCurrent) {
         await clearSessionCookie();

@@ -7,6 +7,37 @@ import type { UserDTO } from '@studyforge/contracts';
 
 export const SESSION_COOKIE_NAME = 'studyforge_session';
 
+const SESSION_CACHE_TTL_MS = 15_000;
+const SESSION_CACHE_MAX = 500;
+
+type CachedSession = {
+  user: UserDTO;
+  expiresAtMs: number;
+  cacheUntilMs: number;
+};
+
+const globalAuth = globalThis as unknown as {
+  studyforgeSessionCache?: Map<string, CachedSession>;
+};
+
+function sessionCache(): Map<string, CachedSession> {
+  return (globalAuth.studyforgeSessionCache ??= new Map());
+}
+
+export function invalidateSessionCache(target: { tokenHash?: string; userId?: string }): void {
+  const store = sessionCache();
+  if (target.tokenHash) {
+    store.delete(target.tokenHash);
+  }
+  if (target.userId) {
+    for (const [key, entry] of store) {
+      if (entry.user.id === target.userId) {
+        store.delete(key);
+      }
+    }
+  }
+}
+
 export function sessionTtlMs(): number {
   const raw = Number(process.env.SESSION_TTL_DAYS);
   const days = Number.isFinite(raw) && raw >= 1 ? Math.min(90, Math.floor(raw)) : 7;
@@ -78,6 +109,7 @@ export async function clearSessionCookie() {
   const token = cookieStore.get(SESSION_COOKIE_NAME)?.value;
   if (token) {
     const tokenHash = hashToken(token);
+    invalidateSessionCache({ tokenHash });
     await db.session.deleteMany({ where: { tokenHash } }).catch(() => {});
   }
   cookieStore.delete(SESSION_COOKIE_NAME);
@@ -90,6 +122,20 @@ export const getSessionUser = cache(async (): Promise<UserDTO | null> => {
     if (!token) return null;
 
     const tokenHash = hashToken(token);
+    const now = Date.now();
+    const useCache = !process.env.VITEST;
+    const store = sessionCache();
+
+    if (useCache) {
+      const cached = store.get(tokenHash);
+      if (cached) {
+        if (now < cached.cacheUntilMs && now < cached.expiresAtMs) {
+          return cached.user;
+        }
+        store.delete(tokenHash);
+      }
+    }
+
     const session = await readWithRetry(() => db.session.findUnique({
       where: { tokenHash },
       select: {
@@ -100,6 +146,7 @@ export const getSessionUser = cache(async (): Promise<UserDTO | null> => {
     }));
 
     if (!session || session.expiresAt.getTime() < Date.now()) {
+      store.delete(tokenHash);
       if (session) {
         await db.session.delete({ where: { id: session.id } }).catch(() => {});
       }
@@ -107,12 +154,26 @@ export const getSessionUser = cache(async (): Promise<UserDTO | null> => {
     }
 
     const { user } = session;
-    return {
+    const dto: UserDTO = {
       id: user.id,
       email: user.email,
       name: user.name,
       role: user.role as 'student' | 'teacher' | 'admin',
     };
+
+    if (useCache) {
+      if (store.size >= SESSION_CACHE_MAX) {
+        const oldestKey = store.keys().next().value;
+        if (oldestKey) store.delete(oldestKey);
+      }
+      store.set(tokenHash, {
+        user: dto,
+        expiresAtMs: session.expiresAt.getTime(),
+        cacheUntilMs: Date.now() + SESSION_CACHE_TTL_MS,
+      });
+    }
+
+    return dto;
   } catch {
     return null;
   }

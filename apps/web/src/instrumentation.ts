@@ -8,7 +8,7 @@ export async function register() {
   if (process.env.DB_WARMUP === '0') return;
 
   const { db } = await import('@studyforge/db');
-  const size = Math.min(5, Math.max(1, Number(process.env.DB_CONNECTION_LIMIT) || 5));
+  const size = Math.min(2, Math.max(1, Number(process.env.DB_CONNECTION_LIMIT) || 2));
   // Fire and forget: never delay or crash server start if the database is asleep.
   void Promise.all(Array.from({ length: size }, () => db.$queryRaw`SELECT 1`)).catch(() => {});
 }

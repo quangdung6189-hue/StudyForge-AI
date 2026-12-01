@@ -378,12 +378,13 @@ export async function addStudyCard(
 
 export async function studyStats(userId: string) {
   const now = new Date();
-  const [total, due, decks, logs] = await Promise.all([
-    db.reviewCard.count({ where: { userId } }),
-    db.reviewCard.count({ where: { userId, dueAt: { lte: now } } }),
+  const [decks, dueByDeck, logs] = await Promise.all([
     db.reviewCard.groupBy({ by: ['deck'], where: { userId }, _count: { _all: true } }),
+    db.reviewCard.groupBy({ by: ['deck'], where: { userId, dueAt: { lte: now } }, _count: { _all: true } }),
     db.reviewLog.findMany({ where: { userId, reviewedAt: { gte: new Date(now.getTime() - 400 * 86_400_000) } }, select: { reviewedAt: true }, orderBy: { reviewedAt: 'desc' } }),
   ]);
+  const total = decks.reduce((sum, d) => sum + d._count._all, 0);
+  const due = dueByDeck.reduce((sum, d) => sum + d._count._all, 0);
   const days = new Set(logs.map(l => dayKey(l.reviewedAt)));
   // Streak: consecutive VN calendar days with at least one review, ending today (or yesterday if today is still open).
   let streak = 0;
@@ -391,20 +392,23 @@ export async function studyStats(userId: string) {
   if (!days.has(dayKey(cursor))) cursor = new Date(cursor.getTime() - 86_400_000);
   while (days.has(dayKey(cursor))) { streak++; cursor = new Date(cursor.getTime() - 86_400_000); }
   const today = dayKey(now);
+  const reviewedToday = logs.filter(l => dayKey(l.reviewedAt) === today).length;
+  if (decks.length === 0) {
+    return { total: 0, due: 0, streak, reviewedToday, decks: [] };
+  }
   const deckIds = decks.map(d => d.deck);
   const docIds = deckIds.filter(d => d.startsWith('doc:')).map(d => d.slice(4));
   const attemptIds = deckIds.filter(d => d.startsWith('attempt:')).map(d => d.slice(8));
-  const [docs, attempts, dueByDeck] = await Promise.all([
+  const [docs, attempts] = await Promise.all([
     docIds.length ? db.document.findMany({ where: { id: { in: docIds }, ownerId: userId }, select: { id: true, title: true } }) : [],
     attemptIds.length ? db.attempt.findMany({ where: { id: { in: attemptIds }, userId }, select: { id: true, quiz: { select: { title: true } } } }) : [],
-    db.reviewCard.groupBy({ by: ['deck'], where: { userId, dueAt: { lte: now } }, _count: { _all: true } }),
   ]);
   const docTitles = new Map(docs.map(d => [`doc:${d.id}`, d.title]));
   const attemptTitles = new Map(attempts.map(a => [`attempt:${a.id}`, `Câu sai · ${a.quiz.title}`]));
   const dueMap = new Map(dueByDeck.map(d => [d.deck, d._count._all]));
   return {
     total, due, streak,
-    reviewedToday: logs.filter(l => dayKey(l.reviewedAt) === today).length,
+    reviewedToday,
     decks: decks.map(d => ({
       id: d.deck,
       title:
@@ -735,13 +739,12 @@ export async function deleteClassroom(ownerId: string, classId: string) {
 
 /** Assignments across all classes the user belongs to (dashboard "Bài được giao"). */
 export async function myAssignments(userId: string) {
-  const memberships = await db.classMember.findMany({ where: { userId }, select: { classId: true } });
-  if (!memberships.length) return [];
   const assignments = await db.assignment.findMany({
-    where: { classId: { in: memberships.map(m => m.classId) }, quiz: { isPublished: true } },
+    where: { classroom: { members: { some: { userId } } }, quiz: { isPublished: true } },
     include: { quiz: { select: { title: true, shareCode: true } }, classroom: { select: { name: true } } },
     orderBy: [{ dueAt: 'asc' }, { createdAt: 'desc' }], take: 50,
   });
+  if (!assignments.length) return [];
   const records = await latestRecords([userId], assignments.map(a => a.quizId));
   return assignments.map(a => ({
     id: a.id, className: a.classroom.name, title: a.quiz.title, shareCode: a.quiz.shareCode, dueAt: a.dueAt?.toISOString() ?? null,

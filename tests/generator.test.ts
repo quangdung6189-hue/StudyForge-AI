@@ -54,16 +54,43 @@ describe('Vietnamese mixed-format source recognition', () => {
   });
 });
 describe('AI quiz validation', () => {
-  it('uses the typed gateway for ai_analyze, preserves source structure and respects count/types', async () => {
+  it('uses the typed gateway for ai_analyze with no requested count or distribution', async () => {
     const content = 'PHẦN I. TRẮC NGHIỆM\nCâu 1. Hai cộng hai bằng bao nhiêu?\nA. 3\nB. 4\nC. 5\nD. 6';
     const output = fixture(); output.questions = [output.questions[0]];
     output.questions[0].sourceRefs = [{ chunkId: chunk.id, quote: 'Hai cộng hai bằng bao nhiêu?' }];
     provider.structured.mockResolvedValue(output);
-    const questions = await generateQuizQuestions({ ...params(), rawText: content, chunks: [{ ...chunk, content }], mode: 'ai_analyze', types: ['single'], questionCount: 1 });
+    const questions = await generateQuizQuestions({ documentTitle: 'Số học', rawText: content, chunks: [{ ...chunk, content }], mode: 'ai_analyze', types: ['single'] });
     expect(questions).toHaveLength(1); expect(provider.structured).toHaveBeenCalledOnce();
     expect(questions[0].stem).toContain('Hai cộng hai');
     expect(questions[0].options.map(option => option.text)).toEqual(['3', '4', '5', '6']);
     expect(questions[0].answerOrigin).toBe('ai_suggested'); expect(questions[0].reviewed).toBe(false);
+  });
+  it('analyzes all selected questions in source order across batches, ignoring legacy quotas', async () => {
+    const content = 'Kiến thức: 2 + 2 = 4.\n' + Array.from({ length: 8 }, (_, i) => `Câu ${i + 1}. Tính tổng trong ví dụ số ${i + 1}?\nA. 3\nB. 4`).join('\n');
+    const source = detectSourceQuestions(content);
+    expect(source).toHaveLength(8);
+    provider.structured.mockImplementation(async ({ prompt }) => {
+      const plan = JSON.parse(prompt.match(/Kế hoạch: (.+)\n/)![1]) as { slot: number; difficulty?: string }[];
+      expect(plan.every(item => item.difficulty === undefined)).toBe(true);
+      return { questions: plan.map(({ slot }) => ({ ...fixture().questions[0], slot, difficulty: 'application' })) };
+    });
+    const totals: number[] = [];
+    const questions = await generateQuizQuestions({
+      ...params(), mode: 'ai_analyze', rawText: content, chunks: [{ ...chunk, content }], types: ['single'],
+      questionCount: 1, difficultyDistribution: { recognition: 100, comprehension: 0, application: 0 },
+      onProgress: progress => totals.push(progress.total),
+    });
+    expect(questions.map(q => q.stem)).toEqual(source.map(q => q.stem));
+    expect(questions.every(q => q.difficulty === 'application')).toBe(true);
+    expect(provider.structured).toHaveBeenCalledTimes(3);
+    expect(new Set(totals)).toEqual(new Set([8]));
+  });
+  it('reports a document above the quiz limit before calling AI instead of truncating', async () => {
+    const content = Array.from({ length: 101 }, (_, i) => `Câu ${i + 1}. Câu hỏi mẫu ${i + 1}?\nA. Có\nB. Không`).join('\n');
+    await expect(generateQuizQuestions({
+      ...params(), mode: 'ai_analyze', rawText: content, chunks: [{ ...chunk, content }], types: ['single'],
+    })).rejects.toMatchObject({ code: 'INVALID_OUTPUT', message: expect.stringContaining('101 câu') });
+    expect(provider.structured).not.toHaveBeenCalled();
   });
   it('does not allow AI analysis to replace a verified original answer or invent document origin', async () => {
     const content = 'PHẦN I. TRẮC NGHIỆM\nCâu 1. Hai cộng hai bằng bao nhiêu?\nA. 3\nB. 4\nC. 5\nD. 6\nĐáp án: B';

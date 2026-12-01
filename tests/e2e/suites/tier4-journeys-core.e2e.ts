@@ -847,16 +847,20 @@ const cases: E2ECase[] = [
     title: 'Desktop /quizzes/create AI analyze -> Duyệt tất cả modal -> Lưu & xuất bản -> Step 3 ShareDialog',
     async run(ctx: E2EContext) {
       const teacher = await getSharedUser(ctx, 'teacher', 'teacher');
-      await uploadDoc(
+      const doc = await uploadDoc(
         teacher.client,
         ctx.fixtures.txtExam({ includeAllTypes: true }),
         `quiz-source-${Date.now()}.txt`,
       );
+      const detail = await teacher.client.get<{ analysis: { total: number } }>(`/api/documents/${doc.id}`);
+      assert.equal(detail.status, 200);
+      const expectedCount = detail.json!.analysis.total;
+      assert.ok(expectedCount > 6, 'Fixture must exceed the old default of six questions');
 
       await ctx.browser.withPage(
         { viewport: 'desktop', user: teacher.client },
         async ({ page, tracker }) => {
-          await page.goto('/quizzes/create', { waitUntil: 'domcontentloaded' });
+          await page.goto(`/quizzes/create?docId=${doc.id}`, { waitUntil: 'domcontentloaded' });
           const nextBtn = page.locator('button.u042-next');
           await page.waitForFunction(() => {
             const btn = document.querySelector('button.u042-next') as HTMLButtonElement | null;

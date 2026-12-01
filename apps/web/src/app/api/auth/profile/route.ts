@@ -4,6 +4,7 @@ import { ProfileUpdateSchema } from '@studyforge/contracts';
 import {
   hashPassword,
   hashToken,
+  invalidateSessionCache,
   requireUser,
   sessionTtlMs,
   setSessionCookie,
@@ -147,7 +148,10 @@ export async function PATCH(req: Request) {
 
     if (rotatedSession) {
       const { token, expiresAt } = rotatedSession;
+      invalidateSessionCache({ userId: user.id });
       await setSessionCookie(token, expiresAt);
+    } else if (updateData.name !== undefined) {
+      invalidateSessionCache({ userId: user.id });
     }
 
     return ok({ success: true, user: toProfileDTO(updated) });
