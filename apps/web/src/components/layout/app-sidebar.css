@@ -24,7 +24,7 @@
   z-index: 40;
 }
 .u040:hover,
-.u040:focus-within {
+.u040:has(:focus-visible) {
   --rw: 220px;
 }
 
@@ -107,7 +107,7 @@
   transition: opacity .18s ease, color .2s ease;
 }
 .u040:hover .u040-name,
-.u040:focus-within .u040-name {
+.u040:has(:focus-visible) .u040-name {
   opacity: 1;
 }
 
@@ -216,7 +216,7 @@
   transition: opacity .18s ease;
 }
 .u040:hover .u040-it span,
-.u040:focus-within .u040-it span {
+.u040:has(:focus-visible) .u040-it span {
   opacity: 1;
 }
 
@@ -282,7 +282,7 @@
   transition: opacity .18s ease;
 }
 .u040:hover .u040-me-info,
-.u040:focus-within .u040-me-info {
+.u040:has(:focus-visible) .u040-me-info {
   opacity: 1;
 }
 
