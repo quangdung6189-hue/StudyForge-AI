@@ -404,3 +404,20 @@
     transition: opacity 0.2s linear;
   }
 }
+
+:root[data-reduce-motion="true"] :is(.sf-route-frame, .sf-stagger > *, .sf-dialog, .sf-dialog-backdrop, .u040, .u040-rail, .u040-hl, .u041-mobile-nav, .u041-bub, .u041-ic, .u041-lab) {
+  animation: none !important;
+  transition: none !important;
+}
+:root[data-reduce-motion="true"] .sf-skel::after {
+  animation: none !important;
+}
+:root[data-reduce-motion="true"] .ux details::details-content {
+  transition: none !important;
+}
+:root[data-reduce-motion="true"] :where(.ux, .sf-landing) :focus-visible {
+  animation: none !important;
+}
+:root[data-reduce-motion="true"] :is(html, .app-content) {
+  scroll-behavior: auto !important;
+}

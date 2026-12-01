@@ -3,32 +3,13 @@
 
 import { useRef, useSyncExternalStore } from 'react';
 import { flushSync } from 'react-dom';
+import {
+  getIsDarkSnapshot,
+  setThemePreference,
+  subscribePreferences,
+} from '@/lib/personalization';
 import { useInitialTheme } from './ThemeContext';
 import './theme-switch.css';
-
-const themeListeners = new Set<() => void>();
-
-function notifyThemeListeners() {
-  themeListeners.forEach((listener) => listener());
-}
-
-function subscribeTheme(callback: () => void) {
-  themeListeners.add(callback);
-  const media = window.matchMedia('(prefers-color-scheme: dark)');
-  media.addEventListener('change', callback);
-  return () => {
-    themeListeners.delete(callback);
-    media.removeEventListener('change', callback);
-  };
-}
-
-function getThemeSnapshot() {
-  if (typeof document === 'undefined') return false;
-  const datasetTheme = document.documentElement.dataset.theme;
-  if (datasetTheme === 'dark') return true;
-  if (datasetTheme === 'light') return false;
-  return window.matchMedia('(prefers-color-scheme: dark)').matches;
-}
 
 const emptySubscribe = () => () => {};
 
@@ -37,8 +18,8 @@ export function LucianThemeSwitch() {
   const initialTheme = useInitialTheme();
   const ready = useSyncExternalStore(emptySubscribe, () => true, () => false);
   const dark = useSyncExternalStore(
-    subscribeTheme,
-    getThemeSnapshot,
+    subscribePreferences,
+    getIsDarkSnapshot,
     () => initialTheme === 'dark',
   );
   const busy = useRef(false);
@@ -46,12 +27,12 @@ export function LucianThemeSwitch() {
   async function toggle(event: React.MouseEvent<HTMLButtonElement>) {
     if (busy.current) return;
     const next = !dark;
-    const apply = () => {
-      document.documentElement.dataset.theme = next ? 'dark' : 'light';
-      document.cookie = `sf-theme=${next ? 'dark' : 'light'}; Path=/; Max-Age=31536000; SameSite=Lax${location.protocol === 'https:' ? '; Secure' : ''}`;
-      notifyThemeListeners();
-    };
-    if (!document.startViewTransition || window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const apply = () => setThemePreference(next ? 'dark' : 'light');
+    if (
+      !document.startViewTransition ||
+      document.documentElement.dataset.reduceMotion === 'true' ||
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches
+    ) {
       apply();
       return;
     }

@@ -35,14 +35,33 @@ export const viewport: Viewport = {
   ],
 };
 export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
-  const value = (await cookies()).get('sf-theme')?.value;
+  const cookieStore = await cookies();
+  const value = cookieStore.get('sf-theme')?.value;
   const theme = value === 'dark' || value === 'light' ? value : undefined;
+  const accentVal = cookieStore.get('sf-accent')?.value;
+  const accent =
+    accentVal === 'emerald' || accentVal === 'sky' || accentVal === 'amber'
+      ? accentVal
+      : undefined;
+  const fontScaleVal = cookieStore.get('sf-font-scale')?.value;
+  const fontScale =
+    fontScaleVal === 'large' || fontScaleVal === 'xlarge' ? fontScaleVal : undefined;
+  const reduceMotion = cookieStore.get('sf-motion')?.value === 'reduce';
+
   return (
-    <html lang="vi" data-theme={theme} className={sans.variable} suppressHydrationWarning>
+    <html
+      lang="vi"
+      data-theme={theme}
+      data-accent={accent}
+      data-font-scale={fontScale}
+      data-reduce-motion={reduceMotion ? 'true' : undefined}
+      className={sans.variable}
+      suppressHydrationWarning
+    >
       <body>
         <ThemeProvider initialTheme={theme}>
           <UXEffects />
-          <AnimateUIWrapper>
+          <AnimateUIWrapper initialReduceMotion={reduceMotion}>
             <FeedbackProvider>{children}</FeedbackProvider>
           </AnimateUIWrapper>
         </ThemeProvider>

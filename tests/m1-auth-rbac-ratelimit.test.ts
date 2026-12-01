@@ -47,6 +47,7 @@ import { POST as resendVerificationRoute } from '../apps/web/src/app/api/auth/re
 import { POST as forgotPasswordRoute } from '../apps/web/src/app/api/auth/forgot-password/route';
 import { POST as resetPasswordRoute } from '../apps/web/src/app/api/auth/reset-password/route';
 import { GET as getProfileRoute, PATCH as patchProfileRoute } from '../apps/web/src/app/api/auth/profile/route';
+import { GET as getSessionsRoute, DELETE as deleteSessionsRoute } from '../apps/web/src/app/api/auth/sessions/route';
 
 import { POST as publishRoute } from '../apps/web/src/app/api/quizzes/[id]/publish/route';
 import { GET as analyticsRoute } from '../apps/web/src/app/api/quizzes/[id]/analytics/route';
@@ -472,5 +473,44 @@ describe('M1 Auth Recovery, Profile, RBAC & Rate Limiting', () => {
     await submitAttemptRoute(jsonReq(`/api/attempts/${attemptId}/submit`, {}), { params: Promise.resolve({ id: attemptId }) });
     const submitBlocked = await submitAttemptRoute(jsonReq(`/api/attempts/${attemptId}/submit`, {}), { params: Promise.resolve({ id: attemptId }) });
     expect(submitBlocked.status).toBe(429);
+  });
+
+  it('lists active sessions without tokenHash and revokes other/specific sessions safely (anti-IDOR)', async () => {
+    const userA = await db.user.create({
+      data: { email: `sess-a-${randomUUID()}@test.local`, name: 'Session A', role: 'student' },
+    });
+    const userB = await db.user.create({
+      data: { email: `sess-b-${randomUUID()}@test.local`, name: 'Session B', role: 'student' },
+    });
+    await createSession(userA.id);
+    await createSession(userA.id);
+    await loginAs(userA.id); // current session (3rd)
+    const sB = await createSession(userB.id);
+    const foreignRow = await db.session.findFirst({ where: { userId: userB.id } });
+    expect(foreignRow).toBeTruthy();
+
+    const listRes = await getSessionsRoute();
+    expect(listRes.status).toBe(200);
+    const listData = await listRes.json();
+    expect(listData.sessions).toHaveLength(3);
+    expect(listData.sessions.filter((s: { isCurrent: boolean }) => s.isCurrent)).toHaveLength(1);
+    expect(JSON.stringify(listData)).not.toContain('tokenHash');
+
+    // Cross-user IDOR must fail with 404
+    const idorRes = await deleteSessionsRoute(
+      new Request(`http://localhost:3000/api/auth/sessions?id=${foreignRow!.id}`, { method: 'DELETE' }),
+    );
+    expect(idorRes.status).toBe(404);
+    expect(await db.session.count({ where: { userId: userB.id } })).toBe(1);
+
+    // Revoke other sessions of userA only
+    const othersRes = await deleteSessionsRoute(
+      new Request('http://localhost:3000/api/auth/sessions?scope=others', { method: 'DELETE' }),
+    );
+    expect(othersRes.status).toBe(200);
+    const othersData = await othersRes.json();
+    expect(othersData.revoked).toBe(2);
+    expect(await db.session.count({ where: { userId: userA.id } })).toBe(1);
+    expect(sB.token).toBeTruthy();
   });
 });

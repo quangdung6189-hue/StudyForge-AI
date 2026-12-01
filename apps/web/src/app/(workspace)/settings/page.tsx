@@ -1,6 +1,7 @@
+import { cookies } from 'next/headers';
 import { redirect } from 'next/navigation';
 import { db, readWithRetry } from '@studyforge/db';
-import { requireUser } from '@/server/auth';
+import { hashToken, requireUser, SESSION_COOKIE_NAME } from '@/server/auth';
 import { isGoogleAuthConfigured } from '@/server/google-oauth';
 import { SettingsClient } from './SettingsClient';
 import '../pages.css';
@@ -16,22 +17,37 @@ export default async function SettingsPage() {
     redirect('/sign-in');
   }
 
-  const row = await readWithRetry(() =>
-    db.user.findUnique({
-      where: { id: sessionUser.id },
-      select: {
-        id: true,
-        email: true,
-        name: true,
-        role: true,
-        emailVerifiedAt: true,
-        passwordHash: true,
-        googleSubject: true,
-        createdAt: true,
-        lastLoginAt: true,
-      },
-    }),
-  );
+  const cookieStore = await cookies();
+  const rawToken = cookieStore.get(SESSION_COOKIE_NAME)?.value;
+  const activeHash = rawToken ? hashToken(rawToken) : null;
+  const now = new Date();
+
+  const [row, sessionRows] = await Promise.all([
+    readWithRetry(() =>
+      db.user.findUnique({
+        where: { id: sessionUser.id },
+        select: {
+          id: true,
+          email: true,
+          name: true,
+          role: true,
+          emailVerifiedAt: true,
+          passwordHash: true,
+          googleSubject: true,
+          createdAt: true,
+          lastLoginAt: true,
+        },
+      }),
+    ),
+    readWithRetry(() =>
+      db.session.findMany({
+        where: { userId: sessionUser.id, expiresAt: { gt: now } },
+        select: { id: true, tokenHash: true, createdAt: true, expiresAt: true },
+        orderBy: { createdAt: 'desc' },
+        take: 20,
+      }),
+    ),
+  ]);
 
   if (!row) {
     redirect('/sign-in');
@@ -51,6 +67,12 @@ export default async function SettingsPage() {
         createdAt: row.createdAt.toISOString(),
         lastLoginAt: row.lastLoginAt?.toISOString() ?? null,
       }}
+      initialSessions={sessionRows.map((s) => ({
+        id: s.id,
+        createdAt: s.createdAt.toISOString(),
+        expiresAt: s.expiresAt.toISOString(),
+        isCurrent: Boolean(activeHash && s.tokenHash === activeHash),
+      }))}
     />
   );
 }

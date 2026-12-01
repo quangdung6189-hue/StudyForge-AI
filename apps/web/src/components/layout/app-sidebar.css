@@ -286,6 +286,30 @@
   opacity: 1;
 }
 
+@media (min-width: 769px) {
+  /* When the desktop rail is collapsed (72px), stack avatar and logout vertically so they never overlap */
+  .u040:not(:hover):not(:has(:focus-visible)) .u040-me {
+    flex-direction: column;
+    align-items: center;
+    gap: 4px;
+    padding: 4px;
+  }
+  .u040:not(:hover):not(:has(:focus-visible)) .u040-me-link {
+    flex: none;
+    width: 44px;
+    min-height: 44px;
+    justify-content: center;
+    padding: 0;
+  }
+  .u040:not(:hover):not(:has(:focus-visible)) .u040-me-info {
+    display: none;
+  }
+  .u040:not(:hover):not(:has(:focus-visible)) .u040-logout {
+    width: 44px;
+    height: 44px;
+  }
+}
+
 .u040-me-name {
   font-size: 13px;
   font-weight: 700;

@@ -17,6 +17,7 @@ import { CountingNumber } from '@animate-ui/react/primitives/texts/counting-numb
 import { MathText } from '@/components/common/MathText';
 import { useFeedback } from '@/components/ui/Feedback';
 import { Modal } from '@/components/ui/Modal';
+import { readStudyPrefs } from '@/lib/personalization';
 import './study.css';
 
 type Card = {
@@ -382,7 +383,16 @@ function StudyInner() {
                           <span className="study-card-type">{current.citation}</span>
                         </div>
                         <div className="study-card-content study-card-answer"><MathText text={current.back} /></div>
-                        {current.explanation && <div className="study-card-exp"><b>Giải thích: </b><MathText text={current.explanation} inline /></div>}
+                        {current.explanation && (
+                          readStudyPrefs().autoShowExplanation ? (
+                            <div className="study-card-exp"><b>Giải thích: </b><MathText text={current.explanation} inline /></div>
+                          ) : (
+                            <details className="study-card-exp" onClick={e => e.stopPropagation()}>
+                              <summary style={{ cursor: 'pointer', fontWeight: 700 }}>Xem giải thích chi tiết</summary>
+                              <div style={{ marginTop: 6 }}><MathText text={current.explanation} inline /></div>
+                            </details>
+                          )
+                        )}
                         {current.citation && <div className="study-cite">Nguồn: {current.citation}</div>}
                       </div>
                     </div>

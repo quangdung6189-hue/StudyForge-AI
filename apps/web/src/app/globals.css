@@ -253,6 +253,142 @@
   --ux-chart-1: #6366F1;
 }
 
+/* ---------- User Accent Personalization (data-accent on <html>) ---------- */
+:root[data-accent="emerald"] {
+  --ux-accent: #047857;
+  --ux-accent-hover: #065F46;
+  --ux-accent-2: #0F766E;
+  --ux-accent-soft: rgba(4, 120, 87, 0.10);
+  --ux-accent-text: #047857;
+  --ux-accent-bar: #047857;
+  --ux-grad: linear-gradient(180deg, #059669 0%, #047857 100%);
+  --ux-brand-grad: linear-gradient(135deg, #047857 0%, #059669 45%, #0D9488 100%);
+  --ux-brand-glow: rgba(5, 150, 105, 0.28);
+  --ux-aurora-1: rgba(5, 150, 105, 0.08);
+  --ux-aurora-2: rgba(13, 148, 136, 0.06);
+  --ux-chart-1: #059669;
+}
+:root[data-accent="sky"] {
+  --ux-accent: #0369A1;
+  --ux-accent-hover: #075985;
+  --ux-accent-2: #1D4ED8;
+  --ux-accent-soft: rgba(3, 105, 161, 0.10);
+  --ux-accent-text: #0369A1;
+  --ux-accent-bar: #0369A1;
+  --ux-grad: linear-gradient(180deg, #0284C7 0%, #0369A1 100%);
+  --ux-brand-grad: linear-gradient(135deg, #0369A1 0%, #0284C7 45%, #2563EB 100%);
+  --ux-brand-glow: rgba(2, 132, 199, 0.28);
+  --ux-aurora-1: rgba(2, 132, 199, 0.08);
+  --ux-aurora-2: rgba(37, 99, 235, 0.06);
+  --ux-chart-1: #0284C7;
+}
+:root[data-accent="amber"] {
+  --ux-accent: #B45309;
+  --ux-accent-hover: #92400E;
+  --ux-accent-2: #C2410C;
+  --ux-accent-soft: rgba(180, 83, 9, 0.10);
+  --ux-accent-text: #B45309;
+  --ux-accent-bar: #B45309;
+  --ux-grad: linear-gradient(180deg, #D97706 0%, #B45309 100%);
+  --ux-brand-grad: linear-gradient(135deg, #B45309 0%, #D97706 45%, #EA580C 100%);
+  --ux-brand-glow: rgba(217, 119, 6, 0.28);
+  --ux-aurora-1: rgba(217, 119, 6, 0.08);
+  --ux-aurora-2: rgba(234, 88, 12, 0.06);
+  --ux-chart-1: #D97706;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"])[data-accent="emerald"] {
+    --ux-accent: #34D399;
+    --ux-accent-hover: #6EE7B7;
+    --ux-accent-2: #2DD4BF;
+    --ux-accent-soft: rgba(52, 211, 153, 0.14);
+    --ux-accent-text: #6EE7B7;
+    --ux-accent-bar: #34D399;
+    --ux-grad: linear-gradient(180deg, #10B981 0%, #059669 100%);
+    --ux-brand-grad: linear-gradient(135deg, #10B981 0%, #34D399 45%, #2DD4BF 100%);
+    --ux-brand-glow: rgba(52, 211, 153, 0.30);
+    --ux-aurora-1: rgba(16, 185, 129, 0.12);
+    --ux-chart-1: #34D399;
+  }
+  :root:not([data-theme="light"])[data-accent="sky"] {
+    --ux-accent: #38BDF8;
+    --ux-accent-hover: #7DD3FC;
+    --ux-accent-2: #60A5FA;
+    --ux-accent-soft: rgba(56, 189, 248, 0.14);
+    --ux-accent-text: #7DD3FC;
+    --ux-accent-bar: #38BDF8;
+    --ux-grad: linear-gradient(180deg, #0EA5E9 0%, #0284C7 100%);
+    --ux-brand-grad: linear-gradient(135deg, #0EA5E9 0%, #38BDF8 45%, #60A5FA 100%);
+    --ux-brand-glow: rgba(56, 189, 248, 0.30);
+    --ux-aurora-1: rgba(14, 165, 233, 0.12);
+    --ux-chart-1: #38BDF8;
+  }
+  :root:not([data-theme="light"])[data-accent="amber"] {
+    --ux-accent: #FBBF24;
+    --ux-accent-hover: #FDE68A;
+    --ux-accent-2: #FB923C;
+    --ux-accent-soft: rgba(251, 191, 36, 0.15);
+    --ux-accent-text: #FCD34D;
+    --ux-accent-bar: #FBBF24;
+    --ux-grad: linear-gradient(180deg, #F59E0B 0%, #D97706 100%);
+    --ux-brand-grad: linear-gradient(135deg, #F59E0B 0%, #FBBF24 45%, #FB923C 100%);
+    --ux-brand-glow: rgba(251, 191, 36, 0.30);
+    --ux-aurora-1: rgba(245, 158, 11, 0.12);
+    --ux-chart-1: #FBBF24;
+  }
+}
+:root[data-theme="dark"][data-accent="emerald"] {
+  --ux-accent: #34D399;
+  --ux-accent-hover: #6EE7B7;
+  --ux-accent-2: #2DD4BF;
+  --ux-accent-soft: rgba(52, 211, 153, 0.14);
+  --ux-accent-text: #6EE7B7;
+  --ux-accent-bar: #34D399;
+  --ux-grad: linear-gradient(180deg, #10B981 0%, #059669 100%);
+  --ux-brand-grad: linear-gradient(135deg, #10B981 0%, #34D399 45%, #2DD4BF 100%);
+  --ux-brand-glow: rgba(52, 211, 153, 0.30);
+  --ux-aurora-1: rgba(16, 185, 129, 0.12);
+  --ux-chart-1: #34D399;
+}
+:root[data-theme="dark"][data-accent="sky"] {
+  --ux-accent: #38BDF8;
+  --ux-accent-hover: #7DD3FC;
+  --ux-accent-2: #60A5FA;
+  --ux-accent-soft: rgba(56, 189, 248, 0.14);
+  --ux-accent-text: #7DD3FC;
+  --ux-accent-bar: #38BDF8;
+  --ux-grad: linear-gradient(180deg, #0EA5E9 0%, #0284C7 100%);
+  --ux-brand-grad: linear-gradient(135deg, #0EA5E9 0%, #38BDF8 45%, #60A5FA 100%);
+  --ux-brand-glow: rgba(56, 189, 248, 0.30);
+  --ux-aurora-1: rgba(14, 165, 233, 0.12);
+  --ux-chart-1: #38BDF8;
+}
+:root[data-theme="dark"][data-accent="amber"] {
+  --ux-accent: #FBBF24;
+  --ux-accent-hover: #FDE68A;
+  --ux-accent-2: #FB923C;
+  --ux-accent-soft: rgba(251, 191, 36, 0.15);
+  --ux-accent-text: #FCD34D;
+  --ux-accent-bar: #FBBF24;
+  --ux-grad: linear-gradient(180deg, #F59E0B 0%, #D97706 100%);
+  --ux-brand-grad: linear-gradient(135deg, #F59E0B 0%, #FBBF24 45%, #FB923C 100%);
+  --ux-brand-glow: rgba(251, 191, 36, 0.30);
+  --ux-aurora-1: rgba(245, 158, 11, 0.12);
+  --ux-chart-1: #FBBF24;
+}
+
+/* ---------- Reading font scale personalization ---------- */
+:root[data-font-scale="large"] {
+  --sf-read-size: 1.07rem;
+}
+:root[data-font-scale="xlarge"] {
+  --sf-read-size: 1.15rem;
+}
+:root[data-font-scale] :is(.q-stem, .opt-text, .study-card-content, .documents-question h3, .documents-option, .bank-stem) {
+  font-size: var(--sf-read-size);
+  line-height: 1.65;
+}
+
 /* Real spring curves, generated with the animate-ui css-timing script from the spring.* tokens.
    Browsers without linear() keep the cubic-bezier fallbacks declared in :root. */
 @supports (transition-timing-function: linear(0, 1)) {

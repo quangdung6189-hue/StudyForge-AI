@@ -15,6 +15,7 @@ import type {
 } from '@studyforge/contracts';
 import { MathText } from '@/components/common/MathText';
 import { useFeedback, useOnline } from '@/components/ui/Feedback';
+import { readStudyPrefs } from '@/lib/personalization';
 import { Modal } from '@/components/ui/Modal';
 import { ExamResultReview } from '@/components/exam/ExamResultReview';
 import { ExamSecurityGuard } from '@/components/exam/ExamSecurityGuard';
@@ -351,7 +352,7 @@ export function ExamRoomView({ mode }: ExamRoomViewProps) {
         Math.floor((new Date(attempt.expiresAt).getTime() - Date.now()) / 1000),
       );
       setTimeLeftSec(remaining);
-      if (remaining === 300) {
+      if (remaining === 300 && readStudyPrefs().autoRemindTimer) {
         setTimeNotice('Còn 5 phút làm bài.');
       } else if (remaining === 60) {
         setTimeNotice('Còn 1 phút làm bài. Bài sẽ tự nộp khi hết giờ.');
