@@ -61,6 +61,10 @@ export function apiError(error: unknown) {
   if (isTransientDatabaseError(error)) {
     return NextResponse.json({ error: { code: 'DATABASE_UNAVAILABLE', message: 'Kết nối dữ liệu đang gián đoạn. Hãy thử lại sau vài giây.' } }, { status: 503, headers: { ...noStore, 'Retry-After': '2' } });
   }
+  if (code === 'P2021' || code === 'P2022') {
+    console.error('[api] schema missing', code, (error as { meta?: unknown }).meta);
+    return NextResponse.json({ error: { code: 'SCHEMA_MISSING', message: 'Database chưa cập nhật bảng mới. Quản trị viên cần chạy npm run db:migrate rồi triển khai lại.' } }, { status: 503, headers: noStore });
+  }
   console.error('[api]', (error as Error)?.name, (error as Error)?.message);
   return NextResponse.json({ error: { code: 'SERVER_ERROR', message: 'Máy chủ chưa xử lý được yêu cầu. Hãy thử lại.' } }, { status: 500, headers: noStore });
 }

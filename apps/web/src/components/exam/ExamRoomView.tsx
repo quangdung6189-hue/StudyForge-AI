@@ -170,10 +170,14 @@ export function ExamRoomView({ mode }: ExamRoomViewProps) {
           body: JSON.stringify(bodyPayload),
         });
 
-        const data = (await res.json()) as AttemptPayload & { error?: { message?: string } };
+        const data = (await res.json().catch(() => ({}))) as AttemptPayload & {
+          error?: { message?: string };
+        };
         if (!aliveRef.current) return;
-        if (!res.ok) {
-          setErrorMsg(data.error?.message || 'Không thể bắt đầu làm bài');
+        if (!res.ok || !data.attemptId) {
+          setErrorMsg(
+            data.error?.message || `Máy chủ chưa phản hồi hợp lệ (HTTP ${res.status}). Hãy thử lại.`,
+          );
           return;
         }
 
