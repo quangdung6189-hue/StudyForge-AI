@@ -1,12 +1,12 @@
 /* Shared layout for the learning-suite pages (history, analytics, grading, classes, bank, print). */
 .sf-page { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; padding-bottom: 32px; }
 .sf-page-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.sf-page-eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 11px; font-weight: 800; letter-spacing: .14em; color: var(--ux-accent-text); }
+.sf-page-eyebrow { display: inline-flex; align-items: center; gap: 8px; font-size: 12px; font-weight: 800; letter-spacing: .12em; color: var(--ux-accent-text); }
 .sf-page-eyebrow::before { content: ""; width: 18px; height: 2px; border-radius: 2px; background: var(--ux-brand-grad); }
 .sf-page-head h1 { margin: 8px 0 6px; font-size: clamp(22px, 2.4vw, 30px); font-weight: 850; letter-spacing: -.035em; line-height: 1.2; color: var(--ux-ink); }
 .sf-page-head p { margin: 0; max-width: 680px; font-size: 14px; line-height: 1.6; color: var(--ux-ink-2); }
 .sf-page-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-.sf-pbtn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--ux-line-2); background: var(--ux-surface); color: var(--ux-ink); font: inherit; font-size: 13px; font-weight: 750; text-decoration: none; cursor: pointer; white-space: nowrap; box-shadow: var(--ux-elev-1); transition: background-color .2s var(--ux-ease-color), border-color .2s var(--ux-ease-color), color .2s var(--ux-ease-color), box-shadow .3s var(--ux-ease-out), transform .4s var(--ux-spring-press); }
+.sf-pbtn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 16px; border-radius: 12px; border: 1px solid var(--ux-line-2); background: var(--ux-surface); color: var(--ux-ink); font: inherit; font-size: 13px; font-weight: 750; text-decoration: none; cursor: pointer; white-space: nowrap; touch-action: manipulation; box-shadow: var(--ux-elev-1); transition: background-color .2s var(--ux-ease-color), border-color .2s var(--ux-ease-color), color .2s var(--ux-ease-color), box-shadow .3s var(--ux-ease-out), transform .4s var(--ux-spring-press); }
 .sf-pbtn:hover:not(:disabled) { background: var(--ux-surface-2); }
 .sf-pbtn:active:not(:disabled) { transform: var(--ux-press); }
 .sf-pbtn:disabled, .sf-pbtn[aria-disabled="true"] { opacity: .5; cursor: default; }
@@ -19,7 +19,7 @@
 .sf-tile { padding: 16px 18px; border-radius: 16px; background: var(--ux-surface); border: 1px solid var(--ux-line); box-shadow: var(--ux-elev-1), var(--ux-highlight); display: flex; flex-direction: column; gap: 4px; }
 .sf-tile b { font-size: 26px; font-weight: 850; letter-spacing: -.03em; line-height: 1.1; color: var(--ux-ink); font-variant-numeric: tabular-nums; }
 .sf-tile > span { font-size: 12.5px; font-weight: 650; color: var(--ux-ink-3); display: inline-flex; align-items: center; gap: 8px; }
-.sf-tile > span em { font-style: normal; font-size: 11.5px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: color-mix(in srgb, var(--ux-danger) 12%, transparent); color: var(--ux-danger); }
+.sf-tile > span em { font-style: normal; font-size: 12px; font-weight: 800; padding: 2px 7px; border-radius: 999px; background: color-mix(in srgb, var(--ux-danger) 12%, transparent); color: var(--ux-danger); }
 .sf-tile em[data-up="true"] { background: color-mix(in srgb, var(--ux-mint) 12%, transparent); color: var(--ux-mint); }
 .sf-panel { padding: 20px 22px; border-radius: 20px; background: var(--ux-surface); border: 1px solid var(--ux-line); box-shadow: var(--ux-elev-1), var(--ux-highlight); min-width: 0; }
 .sf-panel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
@@ -29,14 +29,14 @@
 @media (max-width: 900px) { .sf-grid-2 { grid-template-columns: 1fr; } }
 .sf-table-wrap { overflow-x: auto; margin: 0 -6px; scrollbar-width: thin; }
 .sf-table { width: 100%; border-collapse: separate; border-spacing: 0; font-size: 13px; }
-.sf-table th { text-align: left; font-size: 11.5px; font-weight: 800; letter-spacing: .02em; color: var(--ux-ink-3); padding: 8px 10px; border-bottom: 1px solid var(--ux-line-2); white-space: nowrap; }
+.sf-table th { text-align: left; font-size: 12px; font-weight: 800; letter-spacing: .02em; color: var(--ux-ink-3); padding: 8px 10px; border-bottom: 1px solid var(--ux-line-2); white-space: nowrap; }
 .sf-table td { padding: 10px; border-bottom: 1px solid var(--ux-line); color: var(--ux-ink-2); vertical-align: middle; }
 .sf-table tbody tr { transition: background-color .2s var(--ux-ease-color); }
 .sf-table tbody tr:hover { background: var(--ux-surface-2); }
 .sf-table .num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .sf-table .strong { font-weight: 700; color: var(--ux-ink); }
 .sf-table .clip { max-width: 360px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.sf-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 11px; font-weight: 800; white-space: nowrap; background: var(--ux-surface-3); color: var(--ux-ink-2); margin-right: 4px; }
+.sf-badge { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 800; white-space: nowrap; background: var(--ux-surface-3); color: var(--ux-ink-2); margin-right: 4px; }
 .sf-badge[data-tone="good"] { background: color-mix(in srgb, var(--ux-mint) 14%, transparent); color: var(--ux-mint); }
 .sf-badge[data-tone="bad"] { background: color-mix(in srgb, var(--ux-danger) 12%, transparent); color: var(--ux-danger); }
 .sf-badge[data-tone="warn"] { background: color-mix(in srgb, var(--ux-warn) 14%, transparent); color: var(--ux-warn); }
@@ -54,7 +54,7 @@ textarea.sf-input { height: auto; min-height: 72px; padding: 10px 12px; line-hei
 .sf-row { display: flex; gap: 10px; align-items: flex-end; flex-wrap: wrap; }
 .sf-row > .sf-field { flex: 1; min-width: 160px; }
 .sf-chipset { display: flex; gap: 6px; flex-wrap: wrap; }
-.sf-chip { display: inline-flex; align-items: center; gap: 6px; padding: 6px 11px; border-radius: 999px; border: 1px solid var(--ux-line-2); background: var(--ux-surface); color: var(--ux-ink-2); font: inherit; font-size: 12px; font-weight: 700; cursor: pointer; transition: background-color .2s var(--ux-ease-color), color .2s var(--ux-ease-color), border-color .2s var(--ux-ease-color), transform .4s var(--ux-spring-press); }
+.sf-chip { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 14px; border-radius: 999px; border: 1px solid var(--ux-line-2); background: var(--ux-surface); color: var(--ux-ink-2); font: inherit; font-size: 12.5px; font-weight: 700; cursor: pointer; touch-action: manipulation; transition: background-color .2s var(--ux-ease-color), color .2s var(--ux-ease-color), border-color .2s var(--ux-ease-color), transform .4s var(--ux-spring-press); }
 .sf-chip:active { transform: var(--ux-press); }
 .sf-chip[aria-pressed="true"] { background: var(--ux-ink); color: var(--ux-page); border-color: var(--ux-ink); }
 .sf-code { font: 800 15px/1.2 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; letter-spacing: .12em; color: var(--ux-accent-text); }
@@ -69,4 +69,12 @@ textarea.sf-input { height: auto; min-height: 72px; padding: 10px 12px; line-hei
 .sf-dlabel[data-q="ok"] { color: var(--ux-accent-text); }
 .sf-dlabel[data-q="weak"] { color: var(--ux-warn); }
 .sf-dlabel[data-q="bad"] { color: var(--ux-danger); }
+@media (max-width: 768px), (pointer: coarse) {
+  .sf-input { font-size: 16px; min-height: 44px; }
+  .sf-pbtn, .sf-pbtn.sm { min-width: 44px; min-height: 44px; }
+  .sf-link { display: inline-flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 6px 10px; }
+  .sf-chip { min-height: 44px; padding: 8px 14px; }
+  .sf-chipset { gap: 8px; }
+}
 @media (max-width: 640px) { .sf-panel { padding: 16px; } .sf-page-head { align-items: flex-start; } }
+.sf-dialog.sf-history-modal { width: min(760px, 100%); max-width: 760px; }

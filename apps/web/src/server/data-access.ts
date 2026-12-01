@@ -3,13 +3,14 @@ import { db, transaction, readWithRetry, Prisma } from '@studyforge/db';
 import {
   attemptDeadline,
   isExpired,
+  seededShuffle,
   studentQuestions,
   decodeAnswers,
   grade,
   chunkText,
   assertCitations,
 } from '@studyforge/core';
-import { QuestionListSchema } from '@studyforge/contracts';
+import { IdSchema, QuestionListSchema } from '@studyforge/contracts';
 import { isPracticeQuiz, practiceFeedback } from './practice';
 import type {
   UserDTO,
@@ -18,10 +19,12 @@ import type {
   FullQuestionDTO,
   AnswerMap,
   AttemptGradedResultDTO,
+  AttemptStartResponse,
+  PracticeFeedbackDTO,
 } from '@studyforge/contracts';
 
 export class DalError extends Error {
-  constructor(public readonly code: 'NOT_FOUND' | 'FORBIDDEN' | 'CONFLICT' | 'EXPIRED', message: string) {
+  constructor(public readonly code: 'NOT_FOUND' | 'FORBIDDEN' | 'CONFLICT' | 'EXPIRED' | 'INVALID_INPUT', message: string) {
     super(message);
     this.name = 'DalError';
   }
@@ -342,53 +345,180 @@ export async function updateOwnedQuizSettings(
     maxAttempts?: number | null;
   }
 ) {
+  let parsedDeadline: Date | null | undefined;
+  if (settings.deadline !== undefined) {
+    if (settings.deadline === null) {
+      parsedDeadline = null;
+    } else {
+      const d = new Date(settings.deadline);
+      if (!Number.isFinite(d.getTime())) {
+        throw Object.assign(new Error('Thời hạn nộp bài không hợp lệ.'), { code: 'INVALID_INPUT' });
+      }
+      parsedDeadline = d;
+    }
+  }
+
+  let parsedOpensAt: Date | null | undefined;
+  if (settings.opensAt !== undefined) {
+    if (settings.opensAt === null) {
+      parsedOpensAt = null;
+    } else {
+      const d = new Date(settings.opensAt);
+      if (!Number.isFinite(d.getTime())) {
+        throw Object.assign(new Error('Thời gian mở phòng không hợp lệ.'), { code: 'INVALID_INPUT' });
+      }
+      parsedOpensAt = d;
+    }
+  }
+
+  return transaction(async tx => {
+    const quiz = await tx.quiz.findFirst({
+      where: { id: quizId, ownerId: userId },
+    });
+    if (!quiz) throw new DalError('NOT_FOUND', 'Bài kiểm tra không tồn tại');
+
+    const effectiveOpensAt = parsedOpensAt !== undefined ? parsedOpensAt : quiz.opensAt;
+    const effectiveDeadline = parsedDeadline !== undefined ? parsedDeadline : quiz.deadline;
+    if (effectiveOpensAt && effectiveDeadline && effectiveOpensAt.getTime() >= effectiveDeadline.getTime()) {
+      throw Object.assign(new Error('Thời gian đóng phòng phải sau thời gian mở phòng.'), { code: 'INVALID_INPUT' });
+    }
+
+    let updatedDescription = settings.description !== undefined ? settings.description : quiz.description;
+    if (settings.mode) {
+      const cleanDesc = updatedDescription.replace(/\[mode:(?:exam|practice)\]\s*/g, '');
+      updatedDescription = settings.mode === 'practice' ? `[mode:practice] ${cleanDesc}`.trim() : cleanDesc;
+    }
+
+    const updateData: Prisma.QuizUpdateInput = {};
+    if (settings.title !== undefined) updateData.title = settings.title.trim();
+    if (updatedDescription !== undefined) updateData.description = updatedDescription;
+    if (settings.durationMinutes !== undefined) updateData.durationMinutes = settings.durationMinutes;
+    if (settings.allowReview !== undefined) updateData.allowReview = settings.allowReview;
+    if (parsedDeadline !== undefined) updateData.deadline = parsedDeadline;
+    if (settings.isPublished !== undefined) updateData.isPublished = settings.isPublished;
+    if (parsedOpensAt !== undefined) updateData.opensAt = parsedOpensAt;
+    if (settings.maxAttempts !== undefined) {
+      updateData.maxAttempts = settings.maxAttempts && settings.maxAttempts > 0 ? settings.maxAttempts : null;
+    }
+
+    // QuizVersion.snapshot stays strictly immutable; live rules are read from Quiz.
+    return tx.quiz.update({
+      where: { id: quiz.id },
+      data: updateData,
+    });
+  });
+}
+
+export async function deleteOwnedQuiz(userId: string, quizId: string) {
   const quiz = await db.quiz.findFirst({
     where: { id: quizId, ownerId: userId },
     include: {
-      versions: { orderBy: { version: 'desc' }, take: 1 },
+      _count: { select: { attempts: true, records: true } },
     },
   });
-  if (!quiz) throw new DalError('NOT_FOUND', 'Bài kiểm tra không tồn tại');
-
-  let updatedDescription = settings.description !== undefined ? settings.description : quiz.description;
-  if (settings.mode) {
-    const cleanDesc = updatedDescription.replace(/\[mode:(?:exam|practice)\]\s*/g, '');
-    updatedDescription = settings.mode === 'practice' ? `[mode:practice] ${cleanDesc}`.trim() : cleanDesc;
+  if (!quiz) throw new DalError('NOT_FOUND', 'Bài kiểm tra không tồn tại hoặc bạn không có quyền truy cập');
+  if (quiz._count.attempts > 0 || quiz._count.records > 0) {
+    throw new DalError('CONFLICT', 'Đề thi này đã có học sinh làm bài nên không thể xóa.');
   }
 
-  const updateData: any = {};
-  if (settings.title !== undefined) updateData.title = settings.title.trim();
-  if (updatedDescription !== undefined) updateData.description = updatedDescription;
-  if (settings.durationMinutes !== undefined) updateData.durationMinutes = settings.durationMinutes;
-  if (settings.allowReview !== undefined) updateData.allowReview = settings.allowReview;
-  if (settings.deadline !== undefined) updateData.deadline = settings.deadline ? new Date(settings.deadline) : null;
-  if (settings.isPublished !== undefined) updateData.isPublished = settings.isPublished;
-  if (settings.opensAt !== undefined) updateData.opensAt = settings.opensAt ? new Date(settings.opensAt) : null;
-  if (settings.maxAttempts !== undefined) updateData.maxAttempts = settings.maxAttempts && settings.maxAttempts > 0 ? settings.maxAttempts : null;
+  return transaction(async tx => {
+    const latest = await tx.quiz.findFirst({
+      where: { id: quizId, ownerId: userId },
+      include: { _count: { select: { attempts: true, records: true } } },
+    });
+    if (!latest) throw new DalError('NOT_FOUND', 'Bài kiểm tra không tồn tại');
+    if (latest._count.attempts > 0 || latest._count.records > 0) {
+      throw new DalError('CONFLICT', 'Đề thi này đã có học sinh làm bài nên không thể xóa.');
+    }
+    await tx.assignment.deleteMany({ where: { quizId: latest.id } });
+    await tx.quizVersion.deleteMany({ where: { quizId: latest.id } });
+    await tx.quiz.delete({ where: { id: latest.id } });
+    await tx.questionOption.deleteMany({ where: { question: { bankId: latest.bankId } } });
+    await tx.question.deleteMany({ where: { bankId: latest.bankId } });
+    await tx.questionBank.delete({ where: { id: latest.bankId } });
+    return { id: quizId, success: true };
+  });
+}
 
-  const updated = await db.quiz.update({
-    where: { id: quiz.id },
-    data: updateData,
+export async function duplicateOwnedQuiz(userId: string, quizId: string, titleOverride?: string) {
+  const quiz = await db.quiz.findFirst({
+    where: { id: quizId, ownerId: userId },
+    include: {
+      bank: {
+        include: {
+          questions: {
+            orderBy: { position: 'asc' },
+            include: { options: { orderBy: { position: 'asc' } } },
+          },
+        },
+      },
+    },
+  });
+  if (!quiz) throw new DalError('NOT_FOUND', 'Bài kiểm tra không tồn tại hoặc bạn không có quyền truy cập');
+
+  const baseTitle = titleOverride?.trim() || `${quiz.title} (Bản sao)`;
+  const newTitle = baseTitle.slice(0, 200);
+  const clonedQuestions = quiz.bank.questions.map(row => {
+    const q = toQuestionDTO(row);
+    const optionIdMap = new Map(q.options.map(o => [o.id, randomUUID()]));
+    return {
+      ...q,
+      id: randomUUID(),
+      options: q.options.map(o => ({ id: optionIdMap.get(o.id)!, text: o.text })),
+      correctOptionIds: q.correctOptionIds.map(id => optionIdMap.get(id)!),
+      ...(q.pairs ? { pairs: q.pairs.map(p => ({ leftId: optionIdMap.get(p.leftId)!, rightId: optionIdMap.get(p.rightId)! })) } : {}),
+    };
   });
 
-  if (quiz.versions.length > 0) {
-    const latestVersion = quiz.versions[0];
-    const oldSnapshot = latestVersion.snapshot as unknown as QuizSnapshot;
-    const newSnapshot: QuizSnapshot = {
-      ...oldSnapshot,
-      title: updateData.title ?? oldSnapshot.title,
-      description: updateData.description ?? oldSnapshot.description,
-      durationMinutes: updateData.durationMinutes ?? oldSnapshot.durationMinutes,
-      deadline: updateData.deadline !== undefined ? (updateData.deadline ? updateData.deadline.toISOString() : null) : oldSnapshot.deadline,
-      allowReview: updateData.allowReview !== undefined ? updateData.allowReview : oldSnapshot.allowReview,
-    };
-    await db.quizVersion.update({
-      where: { id: latestVersion.id },
-      data: { snapshot: newSnapshot as any },
+  return transaction(async tx => {
+    const newBank = await tx.questionBank.create({
+      data: {
+        ownerId: userId,
+        documentId: quiz.bank.documentId,
+        title: newTitle,
+      },
     });
-  }
-
-  return updated;
+    if (clonedQuestions.length) {
+      await tx.question.createMany({
+        data: clonedQuestions.map(({ options, ...q }, position) => ({
+          ...q,
+          bankId: newBank.id,
+          position,
+        })) as any,
+      });
+      const options = clonedQuestions.flatMap(q =>
+        q.options.map((option, position) => ({ ...option, questionId: q.id, position }))
+      );
+      if (options.length) await tx.questionOption.createMany({ data: options });
+    }
+    const newQuiz = await tx.quiz.create({
+      data: {
+        ownerId: userId,
+        bankId: newBank.id,
+        title: newTitle,
+        description: quiz.description,
+        durationMinutes: quiz.durationMinutes,
+        allowReview: quiz.allowReview,
+        maxAttempts: quiz.maxAttempts,
+        isPublished: false,
+        shareCode: null,
+        publishedVersion: 0,
+        opensAt: null,
+        deadline: null,
+      },
+    });
+    return {
+      quiz: {
+        id: newQuiz.id,
+        title: newQuiz.title,
+        bankId: newBank.id,
+        questionCount: clonedQuestions.length,
+        isPublished: newQuiz.isPublished,
+        shareCode: newQuiz.shareCode,
+        durationMinutes: newQuiz.durationMinutes,
+      },
+    };
+  });
 }
 
 export async function publishOwnedQuiz(
@@ -469,12 +599,18 @@ export async function publishOwnedQuiz(
 
 // ==================== EXAM ATTEMPTS DAL (ZERO LEAK) ====================
 
-export async function startQuizAttempt(user: UserDTO, params: { quizId?: string; shareCode?: string; retry?: boolean }) {
+export async function startQuizAttempt(
+  user: UserDTO,
+  params: { quizId?: string; shareCode?: string; retry?: boolean }
+): Promise<AttemptStartResponse> {
   const cleanShareCode = typeof params.shareCode === 'string' ? params.shareCode.trim().toUpperCase() : undefined;
   const cleanQuizId = typeof params.quizId === 'string' ? params.quizId.trim() : undefined;
 
   if (!cleanShareCode && !cleanQuizId) {
     throw new DalError('NOT_FOUND', 'Cần cung cấp mã chia sẻ hoặc ID bài kiểm tra');
+  }
+  if (cleanQuizId && !IdSchema.safeParse(cleanQuizId).success) {
+    throw Object.assign(new Error('Mã đề thi không hợp lệ.'), { code: 'INVALID_INPUT' });
   }
 
   const quiz = await db.quiz.findFirst({
@@ -494,23 +630,83 @@ export async function startQuizAttempt(user: UserDTO, params: { quizId?: string;
     throw new DalError('NOT_FOUND', 'Đề thi không tồn tại hoặc chưa được phát hành');
   }
 
+  // Starting by quizId alone is restricted to the quiz owner or students assigned via a classroom.
+  if (!cleanShareCode && quiz.ownerId !== user.id) {
+    const assigned = await db.assignment.findFirst({
+      where: {
+        quizId: quiz.id,
+        classroom: { members: { some: { userId: user.id } } },
+      },
+      select: { id: true },
+    });
+    if (!assigned) {
+      throw new DalError('FORBIDDEN', 'Bạn cần mã chia sẻ hoặc được giao bài trong lớp học để vào làm đề này.');
+    }
+  }
+
   const latestVersion = quiz.versions[0];
   const snapshot = latestVersion.snapshot as unknown as QuizSnapshot;
-  const isPracticeMode = isPracticeQuiz(quiz.description, snapshot);
-
+  // Live quiz rules come from Quiz; QuizVersion.snapshot holds only frozen questions.
+  const isPracticeMode = isPracticeQuiz(quiz.description);
   const now = new Date();
-  if (snapshot.deadline && new Date(snapshot.deadline).getTime() <= now.getTime()) {
-    throw new DalError('EXPIRED', 'Đề thi đã quá thời hạn làm bài');
-  }
+
   if (quiz.opensAt && quiz.opensAt.getTime() > now.getTime()) {
     const opens = new Intl.DateTimeFormat('vi-VN', { dateStyle: 'short', timeStyle: 'short', timeZone: 'Asia/Ho_Chi_Minh' }).format(quiz.opensAt);
     throw new DalError('FORBIDDEN', `Phòng thi sẽ mở lúc ${opens}.`);
   }
-  const attemptsUsed = await db.attemptRecord.count({ where: { userId: user.id, quizId: quiz.id } });
-  const limitReached = quiz.maxAttempts != null && attemptsUsed >= quiz.maxAttempts;
-  const limits = { maxAttempts: quiz.maxAttempts, attemptsUsed };
 
-  // Check if student already started an attempt for this version
+  const buildExistingResponse = (
+    attemptRow: {
+      id: string;
+      seed: string;
+      startedAt: Date;
+      expiresAt: Date;
+      status: string;
+      score: number | null;
+      totalPoints: number | null;
+      passed: boolean | null;
+      result: unknown;
+      answers: Array<{ questionId: string; values: unknown; checkedAt: Date | null }>;
+    },
+    attemptsUsedCount: number
+  ): AttemptStartResponse => {
+    const questions = studentQuestions(snapshot, attemptRow.seed);
+    const answers: AnswerMap = {};
+    const checked: Record<string, PracticeFeedbackDTO> = {};
+    for (const a of attemptRow.answers) {
+      answers[a.questionId] = a.values as string[];
+      if (isPracticeMode && a.checkedAt && attemptRow.status !== 'submitted') {
+        try {
+          checked[a.questionId] = practiceFeedback(snapshot, attemptRow.seed, a.questionId, a.values as string[]);
+        } catch {}
+      }
+    }
+    return {
+      attemptId: attemptRow.id,
+      quizId: quiz.id,
+      quizTitle: quiz.title,
+      durationMinutes: quiz.durationMinutes,
+      startedAt: attemptRow.startedAt.toISOString(),
+      expiresAt: attemptRow.expiresAt.toISOString(),
+      serverNow: now.toISOString(),
+      questions,
+      answers,
+      checked,
+      isSubmitted: attemptRow.status === 'submitted',
+      isPracticeMode,
+      maxAttempts: quiz.maxAttempts,
+      attemptsUsed: attemptsUsedCount,
+      score: attemptRow.score ?? undefined,
+      totalPoints: attemptRow.totalPoints ?? undefined,
+      passed: attemptRow.passed ?? undefined,
+      details:
+        attemptRow.status === 'submitted' && quiz.allowReview
+          ? (attemptRow.result as AttemptGradedResultDTO)
+          : undefined,
+    };
+  };
+
+  const attemptsUsed = await db.attemptRecord.count({ where: { userId: user.id, quizId: quiz.id } });
   const existingAttempt = await db.attempt.findUnique({
     where: {
       userId_quizVersionId: {
@@ -522,133 +718,175 @@ export async function startQuizAttempt(user: UserDTO, params: { quizId?: string;
   });
 
   if (existingAttempt) {
-    if (params.retry && existingAttempt.status === 'submitted' && limitReached) {
-      throw new DalError('CONFLICT', `Bạn đã dùng hết ${quiz.maxAttempts} lượt làm bài của đề này.`);
-    }
-    // If student already submitted and requested retry (or in practice mode, while attempts remain):
-    if ((params.retry || isPracticeMode) && existingAttempt.status === 'submitted' && !limitReached) {
-      await db.attemptAnswer.deleteMany({ where: { attemptId: existingAttempt.id } });
-      const newSeed = randomBytes(32).toString('hex');
-      const startedAt = now;
-      const expiresAt = attemptDeadline(startedAt, snapshot.durationMinutes, snapshot.deadline ? new Date(snapshot.deadline) : null);
-      const retried = await db.attempt.update({
-        where: { id: existingAttempt.id },
-        data: {
-          seed: newSeed,
-          startedAt,
-          expiresAt,
-          status: 'started',
-          score: null,
-          totalPoints: null,
-          passed: null,
-          result: Prisma.DbNull,
-          submittedAt: null,
-        },
-        include: { answers: true },
+    if (params.retry === true && existingAttempt.status === 'submitted') {
+      if (quiz.deadline && quiz.deadline.getTime() <= now.getTime()) {
+        throw new DalError('EXPIRED', 'Đề thi đã quá thời hạn làm bài');
+      }
+
+      return transaction(async tx => {
+        const attemptsUsedTx = await tx.attemptRecord.count({ where: { userId: user.id, quizId: quiz.id } });
+        if (quiz.maxAttempts != null && attemptsUsedTx >= quiz.maxAttempts) {
+          throw new DalError('CONFLICT', `Bạn đã dùng hết ${quiz.maxAttempts} lượt làm bài của đề này.`);
+        }
+
+        const newSeed = randomBytes(32).toString('hex');
+        const startedAt = now;
+        const expiresAt = attemptDeadline(startedAt, quiz.durationMinutes, quiz.deadline);
+        const claimed = await tx.attempt.updateMany({
+          where: { id: existingAttempt.id, userId: user.id, status: 'submitted' },
+          data: {
+            seed: newSeed,
+            startedAt,
+            expiresAt,
+            status: 'started',
+            score: null,
+            totalPoints: null,
+            passed: null,
+            result: Prisma.DbNull,
+            submittedAt: null,
+          },
+        });
+
+        if (claimed.count !== 1) {
+          const winner = await tx.attempt.findUnique({
+            where: { id: existingAttempt.id },
+            include: { answers: true },
+          });
+          if (winner && winner.status === 'started') {
+            return buildExistingResponse(winner, attemptsUsedTx);
+          }
+          throw new DalError('CONFLICT', 'Lượt làm bài vừa thay đổi ở thao tác khác. Hãy thử lại.');
+        }
+
+        await tx.attemptAnswer.deleteMany({ where: { attemptId: existingAttempt.id } });
+
+        return {
+          attemptId: existingAttempt.id,
+          quizId: quiz.id,
+          quizTitle: quiz.title,
+          durationMinutes: quiz.durationMinutes,
+          startedAt: startedAt.toISOString(),
+          expiresAt: expiresAt.toISOString(),
+          serverNow: now.toISOString(),
+          questions: studentQuestions(snapshot, newSeed),
+          answers: {} as AnswerMap,
+          checked: {},
+          isSubmitted: false,
+          isPracticeMode,
+          maxAttempts: quiz.maxAttempts,
+          attemptsUsed: attemptsUsedTx,
+        };
       });
-      const questions = studentQuestions(snapshot, newSeed);
-      return {
-        attemptId: retried.id,
-        quizTitle: snapshot.title,
-        durationMinutes: snapshot.durationMinutes,
-        startedAt: retried.startedAt.toISOString(),
-        expiresAt: retried.expiresAt.toISOString(),
-        questions,
-        answers: {},
-        isSubmitted: false,
-        isPracticeMode,
-        ...limits,
-      };
     }
 
-    const questions = studentQuestions(snapshot, existingAttempt.seed);
-    const answers: AnswerMap = {};
-    const checked: Record<string, ReturnType<typeof practiceFeedback>> = {};
-    for (const a of existingAttempt.answers) {
-      answers[a.questionId] = a.values as string[];
-      if (isPracticeMode && a.checkedAt && existingAttempt.status !== 'submitted') {
-        try { checked[a.questionId] = practiceFeedback(snapshot, existingAttempt.seed, a.questionId, a.values as string[]); } catch {}
-      }
-    }
-    return {
-      attemptId: existingAttempt.id,
-      quizTitle: snapshot.title,
-      durationMinutes: snapshot.durationMinutes,
-      startedAt: existingAttempt.startedAt.toISOString(),
-      expiresAt: existingAttempt.expiresAt.toISOString(),
-      questions,
-      answers,
-      isSubmitted: existingAttempt.status === 'submitted',
-      score: existingAttempt.score ?? undefined,
-      totalPoints: existingAttempt.totalPoints ?? undefined,
-      passed: existingAttempt.passed ?? undefined,
-      details: (existingAttempt.status === 'submitted' && snapshot.allowReview) ? (existingAttempt.result as any) : undefined,
-      isPracticeMode,
-      checked,
-      ...limits,
-    };
+    return buildExistingResponse(existingAttempt, attemptsUsed);
   }
 
-  if (limitReached) throw new DalError('CONFLICT', `Bạn đã dùng hết ${quiz.maxAttempts} lượt làm bài của đề này.`);
+  if (quiz.deadline && quiz.deadline.getTime() <= now.getTime()) {
+    throw new DalError('EXPIRED', 'Đề thi đã quá thời hạn làm bài');
+  }
+  if (quiz.maxAttempts != null && attemptsUsed >= quiz.maxAttempts) {
+    throw new DalError('CONFLICT', `Bạn đã dùng hết ${quiz.maxAttempts} lượt làm bài của đề này.`);
+  }
 
   const seed = randomBytes(32).toString('hex');
   const startedAt = now;
-  const expiresAt = attemptDeadline(startedAt, snapshot.durationMinutes, snapshot.deadline ? new Date(snapshot.deadline) : null);
+  const expiresAt = attemptDeadline(startedAt, quiz.durationMinutes, quiz.deadline);
 
-  const attempt = await db.attempt.create({
-    data: {
-      userId: user.id,
-      quizId: quiz.id,
-      quizVersionId: latestVersion.id,
-      seed,
-      startedAt,
-      expiresAt,
-      status: 'started',
-    },
-  });
-
-  // CRITICAL SECURITY: Generate randomized questions for student without answers or explanations!
-  const questions = studentQuestions(snapshot, seed);
-
-  return {
-    attemptId: attempt.id,
-    quizTitle: snapshot.title,
-    durationMinutes: snapshot.durationMinutes,
-    startedAt: attempt.startedAt.toISOString(),
-    expiresAt: attempt.expiresAt.toISOString(),
-    questions,
-    answers: {},
-    isSubmitted: false,
-    isPracticeMode,
-    ...limits,
-  };
+  try {
+    return await transaction(async tx => {
+      const attemptsUsedTx = await tx.attemptRecord.count({ where: { userId: user.id, quizId: quiz.id } });
+      if (quiz.maxAttempts != null && attemptsUsedTx >= quiz.maxAttempts) {
+        throw new DalError('CONFLICT', `Bạn đã dùng hết ${quiz.maxAttempts} lượt làm bài của đề này.`);
+      }
+      const attempt = await tx.attempt.create({
+        data: {
+          userId: user.id,
+          quizId: quiz.id,
+          quizVersionId: latestVersion.id,
+          seed,
+          startedAt,
+          expiresAt,
+          status: 'started',
+        },
+      });
+      // CRITICAL SECURITY: Generate randomized questions for student without answers or explanations!
+      const questions = studentQuestions(snapshot, seed);
+      return {
+        attemptId: attempt.id,
+        quizId: quiz.id,
+        quizTitle: quiz.title,
+        durationMinutes: quiz.durationMinutes,
+        startedAt: attempt.startedAt.toISOString(),
+        expiresAt: attempt.expiresAt.toISOString(),
+        serverNow: now.toISOString(),
+        questions,
+        answers: {} as AnswerMap,
+        checked: {},
+        isSubmitted: false,
+        isPracticeMode,
+        maxAttempts: quiz.maxAttempts,
+        attemptsUsed: attemptsUsedTx,
+      };
+    });
+  } catch (error) {
+    if ((error as { code?: string }).code === 'P2002') {
+      const winner = await db.attempt.findUnique({
+        where: { userId_quizVersionId: { userId: user.id, quizVersionId: latestVersion.id } },
+        include: { answers: true },
+      });
+      if (winner) {
+        const count = await db.attemptRecord.count({ where: { userId: user.id, quizId: quiz.id } });
+        return buildExistingResponse(winner, count);
+      }
+    }
+    throw error;
+  }
 }
 
 export async function saveAttemptAnswers(userId: string, attemptId: string, answers: AnswerMap) {
-  const attempt = await db.attempt.findFirst({
-    where: { id: attemptId, userId },
-    include: { quizVersion: true },
-  });
+  return transaction(async tx => {
+    const attempt = await tx.attempt.findFirst({
+      where: { id: attemptId, userId },
+      include: { quizVersion: true },
+    });
 
-  if (!attempt) throw new DalError('NOT_FOUND', 'Lượt làm bài không tồn tại');
-  if (attempt.status === 'submitted') throw new DalError('CONFLICT', 'Bài thi đã được nộp');
-  if (isExpired(attempt.expiresAt)) throw new DalError('EXPIRED', 'Thời gian làm bài đã kết thúc');
+    if (!attempt) throw new DalError('NOT_FOUND', 'Lượt làm bài không tồn tại');
+    if (attempt.status === 'submitted') throw new DalError('CONFLICT', 'Bài thi đã được nộp');
+    const now = new Date();
+    if (isExpired(attempt.expiresAt, now)) throw new DalError('EXPIRED', 'Thời gian làm bài đã kết thúc');
 
-  const snapshot = attempt.quizVersion.snapshot as unknown as QuizSnapshot;
-  const validQuestionIds = new Set(
-    studentQuestions(snapshot, attempt.seed).map(q => q.id)
-  );
-
-  const locked = new Set((await db.attemptAnswer.findMany({ where: { attemptId, checkedAt: { not: null } }, select: { questionId: true } })).map(a => a.questionId));
-  const operations = [];
-  const now = new Date();
-  for (const [questionId, values] of Object.entries(answers)) {
-    if (!validQuestionIds.has(questionId) || locked.has(questionId)) {
-      continue; // Unknown ids never poison the attempt; checked practice answers stay locked
+    const guard = await tx.attempt.updateMany({
+      where: { id: attemptId, userId, status: 'started', expiresAt: { gt: now } },
+      data: { updatedAt: now },
+    });
+    if (guard.count === 0) {
+      const latest = await tx.attempt.findFirst({
+        where: { id: attemptId, userId },
+        select: { status: true, expiresAt: true },
+      });
+      if (!latest) throw new DalError('NOT_FOUND', 'Lượt làm bài không tồn tại');
+      if (latest.status === 'submitted') throw new DalError('CONFLICT', 'Bài thi đã được nộp');
+      throw new DalError('EXPIRED', 'Thời gian làm bài đã kết thúc');
     }
-    const valArray = Array.isArray(values) ? values : [String(values)];
-    operations.push(
-      db.attemptAnswer.upsert({
+
+    const snapshot = attempt.quizVersion.snapshot as unknown as QuizSnapshot;
+    const validQuestionIds = new Set(studentQuestions(snapshot, attempt.seed).map(q => q.id));
+    const locked = new Set(
+      (
+        await tx.attemptAnswer.findMany({
+          where: { attemptId, checkedAt: { not: null } },
+          select: { questionId: true },
+        })
+      ).map(a => a.questionId)
+    );
+
+    for (const [questionId, values] of Object.entries(answers)) {
+      if (!validQuestionIds.has(questionId) || locked.has(questionId)) {
+        continue; // Unknown ids never poison the attempt; checked practice answers stay locked
+      }
+      const valArray = Array.isArray(values) ? values : [String(values)];
+      await tx.attemptAnswer.upsert({
         where: {
           attemptId_questionId: {
             attemptId,
@@ -665,15 +903,11 @@ export async function saveAttemptAnswers(userId: string, attemptId: string, answ
           values: valArray,
           savedAt: now,
         },
-      })
-    );
-  }
+      });
+    }
 
-  if (operations.length > 0) {
-    await db.$transaction(operations);
-  }
-
-  return { savedAt: now.toISOString(), status: 'saved' };
+    return { savedAt: now.toISOString(), status: 'saved' };
+  });
 }
 
 export async function submitQuizAttempt(userId: string, attemptId: string, answers?: AnswerMap) {
@@ -682,6 +916,7 @@ export async function submitQuizAttempt(userId: string, attemptId: string, answe
       where: { id: attemptId, userId },
       include: {
         quizVersion: true,
+        quiz: { select: { allowReview: true } },
         answers: true,
       },
     });
@@ -690,14 +925,13 @@ export async function submitQuizAttempt(userId: string, attemptId: string, answe
     const snapshot = attempt.quizVersion.snapshot as unknown as QuizSnapshot;
 
     if (attempt.status === 'submitted') {
-      // Idempotent: return existing grade with details if review policy allows
       return {
         attemptId: attempt.id,
         submittedAt: attempt.submittedAt?.toISOString() || attempt.startedAt.toISOString(),
         score: attempt.score ?? 0,
         totalPoints: attempt.totalPoints ?? 0,
         passed: attempt.passed ?? false,
-        details: snapshot.allowReview ? (attempt.result as any) : undefined,
+        details: attempt.quiz.allowReview ? (attempt.result as AttemptGradedResultDTO) : undefined,
       };
     }
 
@@ -712,17 +946,28 @@ export async function submitQuizAttempt(userId: string, attemptId: string, answe
       if (a.checkedAt) locked.add(a.questionId);
     }
     if (answers && !expired) {
-      for (const [questionId, values] of Object.entries(answers)) if (!locked.has(questionId)) answerMap[questionId] = values;
+      for (const [questionId, values] of Object.entries(answers)) {
+        if (!locked.has(questionId)) answerMap[questionId] = values;
+      }
     }
 
     // Decode student answers from transient IDs to real IDs
-    const decodedAnswers = decodeAnswers(snapshot, attempt.seed, answerMap);
+    let decodedAnswers: AnswerMap;
+    try {
+      decodedAnswers = decodeAnswers(snapshot, attempt.seed, answerMap);
+    } catch (error) {
+      throw Object.assign(
+        new Error(error instanceof Error ? error.message : 'Dữ liệu câu trả lời không hợp lệ'),
+        { code: 'INVALID_INPUT' }
+      );
+    }
 
-    // Grade using core domain logic
-    const { score, totalPoints, passed, details } = grade(snapshot.questions, decodedAnswers);
+    // Grade in roomOrder (matching the student's shuffled question order)
+    const roomQuestions = seededShuffle(snapshot.questions, `${attempt.seed}:questions`);
+    const { score, totalPoints, passed, details } = grade(roomQuestions, decodedAnswers);
 
-    await tx.attempt.update({
-      where: { id: attemptId },
+    const claimed = await tx.attempt.updateMany({
+      where: { id: attemptId, userId, status: 'started' },
       data: {
         status: 'submitted',
         submittedAt: now,
@@ -732,6 +977,22 @@ export async function submitQuizAttempt(userId: string, attemptId: string, answe
         result: details as any,
       },
     });
+
+    if (claimed.count === 0) {
+      const committed = await tx.attempt.findFirst({
+        where: { id: attemptId, userId },
+        include: { quiz: { select: { allowReview: true } } },
+      });
+      if (!committed) throw new DalError('NOT_FOUND', 'Lượt làm bài không tồn tại');
+      return {
+        attemptId: committed.id,
+        submittedAt: committed.submittedAt?.toISOString() || committed.startedAt.toISOString(),
+        score: committed.score ?? 0,
+        totalPoints: committed.totalPoints ?? 0,
+        passed: committed.passed ?? false,
+        details: committed.quiz.allowReview ? (committed.result as AttemptGradedResultDTO) : undefined,
+      };
+    }
 
     // Immutable history row: retries reuse the Attempt, never this record.
     const record = await tx.attemptRecord.create({
@@ -757,7 +1018,7 @@ export async function submitQuizAttempt(userId: string, attemptId: string, answe
       score,
       totalPoints,
       passed,
-      details: snapshot.allowReview ? details : undefined,
+      details: attempt.quiz.allowReview ? details : undefined,
     };
   });
 }

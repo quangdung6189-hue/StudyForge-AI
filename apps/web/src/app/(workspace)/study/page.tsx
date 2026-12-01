@@ -6,7 +6,6 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import type { DocumentDTO } from '@studyforge/contracts';
 import { AnimatePresence, motion } from 'motion/react';
 import {
-  blur,
   ReducedMotionConfig,
   shift,
   spring,
@@ -17,6 +16,7 @@ import {
 import { CountingNumber } from '@animate-ui/react/primitives/texts/counting-number';
 import { MathText } from '@/components/common/MathText';
 import { useFeedback } from '@/components/ui/Feedback';
+import { Modal } from '@/components/ui/Modal';
 import './study.css';
 
 type Card = {
@@ -50,7 +50,7 @@ function intervalLabel(days: number) {
 function StudyInner() {
   const params = useSearchParams();
   const router = useRouter();
-  const { toast } = useFeedback();
+  const { toast, confirm } = useFeedback();
   const deckParam = params.get('deck') ?? '';
   const [stats, setStats] = useState<Stats | null>(null);
   const [queue, setQueue] = useState<Card[]>([]);
@@ -63,6 +63,11 @@ function StudyInner() {
   const [docId, setDocId] = useState('');
   const [importing, setImporting] = useState(false);
   const [demo, setDemo] = useState(false);
+  const [cardModalOpen, setCardModalOpen] = useState(false);
+  const [newCard, setNewCard] = useState({ front: '', back: '', explanation: '' });
+  const [renameModalOpen, setRenameModalOpen] = useState(false);
+  const [renameTitle, setRenameTitle] = useState('');
+  const [deckBusy, setDeckBusy] = useState(false);
   const reduceMotion = useShouldReduceMotion();
   const pressSpring = useTempoTransition(spring.press);
   const panelIn = useTempoTransition(motionTokens.panelIn);
@@ -91,9 +96,10 @@ function StudyInner() {
   }, []);
 
   const current = queue[0];
-  const openDeck = (deck: string) => router.push(deck ? `/study?deck=${encodeURIComponent(deck)}` : '/study');
+  const activeDeck = deckParam ? stats?.decks.find(d => d.id === deckParam) ?? null : null;
+  const openDeck = useCallback((deck: string) => router.push(deck ? `/study?deck=${encodeURIComponent(deck)}` : '/study'), [router]);
 
-  const rate = async (rating: 0 | 1 | 2 | 3) => {
+  const rate = useCallback(async (rating: 0 | 1 | 2 | 3) => {
     if (!current || busy) return;
     if (current.demo) {
       setQueue(q => (rating === 0 ? [...q.slice(1), q[0]] : q.slice(1)));
@@ -113,6 +119,91 @@ function StudyInner() {
       setStats(s => s && { ...s, reviewedToday: s.reviewedToday + 1, due: Math.max(0, s.due - (rating === 0 ? 0 : 1)), streak: Math.max(1, s.streak) });
     } catch (err) { toast((err as Error).message, 'danger'); }
     finally { setBusy(false); }
+  }, [busy, current, toast]);
+
+  const createCustomCard = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!deckParam || deckBusy) return;
+    if (!newCard.front.trim() || !newCard.back.trim()) {
+      toast('Vui lòng nhập đầy đủ mặt trước và mặt sau.', 'danger');
+      return;
+    }
+    setDeckBusy(true);
+    try {
+      const res = await fetch(`/api/study/decks/${encodeURIComponent(deckParam)}/cards`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          front: newCard.front.trim(),
+          back: newCard.back.trim(),
+          explanation: newCard.explanation.trim(),
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Chưa thêm được thẻ.');
+      setCardModalOpen(false);
+      setNewCard({ front: '', back: '', explanation: '' });
+      toast('Đã thêm thẻ mới vào bộ thẻ.', 'success');
+      await load(deckParam);
+    } catch (err) {
+      toast((err as Error).message, 'danger');
+    } finally {
+      setDeckBusy(false);
+    }
+  };
+
+  const renameActiveDeck = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!deckParam || deckBusy) return;
+    const clean = renameTitle.trim();
+    if (!clean) {
+      toast('Tên bộ thẻ không được để trống.', 'danger');
+      return;
+    }
+    setDeckBusy(true);
+    try {
+      const res = await fetch(`/api/study/decks/${encodeURIComponent(deckParam)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: clean }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Chưa đổi được tên bộ thẻ.');
+      setRenameModalOpen(false);
+      toast(`Đã đổi tên thành “${data.title}”.`, 'success');
+      if (data.id !== deckParam) {
+        router.replace(`/study?deck=${encodeURIComponent(data.id)}`);
+      } else {
+        await load(deckParam);
+      }
+    } catch (err) {
+      toast((err as Error).message, 'danger');
+    } finally {
+      setDeckBusy(false);
+    }
+  };
+
+  const deleteActiveDeck = async () => {
+    if (!deckParam || deckBusy) return;
+    const ok = await confirm({
+      title: `Xoá bộ thẻ “${activeDeck?.title ?? 'này'}”?`,
+      message: 'Toàn bộ thẻ ôn tập trong bộ này sẽ bị xoá vĩnh viễn.',
+      confirmLabel: 'Xoá bộ thẻ',
+      tone: 'danger',
+    });
+    if (!ok) return;
+    setDeckBusy(true);
+    try {
+      const res = await fetch(`/api/study/decks/${encodeURIComponent(deckParam)}`, { method: 'DELETE' });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error?.message || 'Chưa xoá được bộ thẻ.');
+      toast('Đã xoá bộ thẻ.', 'success');
+      openDeck('');
+    } catch (err) {
+      toast((err as Error).message, 'danger');
+    } finally {
+      setDeckBusy(false);
+    }
   };
 
   const importDocument = async () => {
@@ -134,13 +225,14 @@ function StudyInner() {
     const onKey = (event: KeyboardEvent) => {
       const el = document.activeElement as HTMLElement | null;
       if (el && /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName)) return;
+      if (cardModalOpen || renameModalOpen) return;
       if (!current) return;
       if (event.key === ' ' && el?.tagName !== 'BUTTON') { event.preventDefault(); setFlipped(f => !f); }
       else if (flipped && /^[1-4]$/.test(event.key)) { event.preventDefault(); void rate((Number(event.key) - 1) as 0 | 1 | 2 | 3); }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  });
+  }, [current, flipped, rate, cardModalOpen, renameModalOpen]);
 
   const progress = startSize ? Math.min(1, done / startSize) : 0;
   const activeDeckTitle = deckParam ? stats?.decks.find(d => d.id === deckParam)?.title ?? 'Bộ thẻ' : 'Đến hạn hôm nay';
@@ -182,6 +274,29 @@ function StudyInner() {
               <span className="study-deck-name">{d.title}</span><span className="study-deck-count">{d.due ? `${d.due}/${d.cards}` : d.cards}</span>
             </button>
           ))}
+        </div>
+      )}
+
+      {deckParam && activeDeck && !demo && (
+        <div className="study-deck-toolbar" role="region" aria-label="Quản lý bộ thẻ đang chọn">
+          <b style={{ fontSize: 13.5, color: 'var(--ux-ink)' }}>{activeDeck.title} ({activeDeck.cards} thẻ)</b>
+          <div className="study-deck-actions">
+            <button type="button" className="study-btn" disabled={deckBusy} onClick={() => setCardModalOpen(true)}>+ Thêm thẻ</button>
+            <button
+              type="button"
+              className="study-btn"
+              disabled={deckBusy}
+              onClick={() => {
+                setRenameTitle(activeDeck.title);
+                setRenameModalOpen(true);
+              }}
+            >
+              Đổi tên
+            </button>
+            <button type="button" className="study-btn danger" disabled={deckBusy} onClick={() => void deleteActiveDeck()}>
+              Xóa bộ thẻ
+            </button>
+          </div>
         </div>
       )}
 
@@ -232,9 +347,9 @@ function StudyInner() {
               <AnimatePresence mode="wait" initial={false}>
                 <motion.div
                   key={`${current.id}-${current.repetitions}-${current.lapses}`}
-                  initial={{ opacity: 0, filter: blur.panel, transform: reduceMotion ? 'none' : `translate3d(${shift.step}px, 0, 0)` }}
-                  animate={{ opacity: 1, filter: 'blur(0px)', transform: 'translate3d(0, 0, 0)', transition: panelIn }}
-                  exit={{ opacity: 0, filter: blur.panel, transform: reduceMotion ? 'none' : `translate3d(${-shift.step}px, 0, 0)`, transition: panelOut }}
+                  initial={{ opacity: 0, transform: reduceMotion ? 'none' : `translate3d(${shift.step}px, 0, 0)` }}
+                  animate={{ opacity: 1, transform: 'translate3d(0, 0, 0)', transition: panelIn }}
+                  exit={{ opacity: 0, transform: reduceMotion ? 'none' : `translate3d(${-shift.step}px, 0, 0)`, transition: panelOut }}
                 >
                   <motion.div
                     ref={cardRef}
@@ -299,6 +414,82 @@ function StudyInner() {
           </div>
         </>
       )}
+
+      <Modal
+        open={cardModalOpen}
+        onClose={() => { if (!deckBusy) setCardModalOpen(false); }}
+        title="Thêm thẻ ôn tập"
+        closeOnBackdrop={!deckBusy}
+        closeOnEscape={!deckBusy}
+        showCloseButton
+      >
+        <form onSubmit={e => void createCustomCard(e)} style={{ display: 'grid', gap: 12, marginTop: 12 }}>
+          <label className="sf-field">
+            Mặt trước (câu hỏi / khái niệm)
+            <textarea
+              className="sf-input"
+              rows={3}
+              required
+              maxLength={6000}
+              value={newCard.front}
+              onChange={e => setNewCard(c => ({ ...c, front: e.target.value }))}
+              placeholder="Ví dụ: Công thức tính động năng là gì?"
+            />
+          </label>
+          <label className="sf-field">
+            Mặt sau (đáp án)
+            <textarea
+              className="sf-input"
+              rows={3}
+              required
+              maxLength={4000}
+              value={newCard.back}
+              onChange={e => setNewCard(c => ({ ...c, back: e.target.value }))}
+              placeholder="Ví dụ: W_đ = (1/2) m v^2"
+            />
+          </label>
+          <label className="sf-field">
+            Giải thích thêm (tùy chọn)
+            <input
+              className="sf-input"
+              maxLength={6000}
+              value={newCard.explanation}
+              onChange={e => setNewCard(c => ({ ...c, explanation: e.target.value }))}
+              placeholder="Ghi chú ngắn giúp nhớ lâu…"
+            />
+          </label>
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 4 }}>
+            <button type="button" className="study-btn" disabled={deckBusy} onClick={() => setCardModalOpen(false)}>Huỷ</button>
+            <button type="submit" className="study-btn primary" disabled={deckBusy}>{deckBusy ? 'Đang lưu…' : 'Lưu thẻ'}</button>
+          </div>
+        </form>
+      </Modal>
+
+      <Modal
+        open={renameModalOpen}
+        onClose={() => { if (!deckBusy) setRenameModalOpen(false); }}
+        title="Đổi tên bộ thẻ"
+        closeOnBackdrop={!deckBusy}
+        closeOnEscape={!deckBusy}
+        showCloseButton
+      >
+        <form onSubmit={e => void renameActiveDeck(e)} style={{ display: 'grid', gap: 12, marginTop: 12 }}>
+          <label className="sf-field">
+            Tên mới cho bộ thẻ
+            <input
+              className="sf-input"
+              required
+              maxLength={80}
+              value={renameTitle}
+              onChange={e => setRenameTitle(e.target.value)}
+            />
+          </label>
+          <div style={{ display: 'flex', gap: 10, justifyContent: 'flex-end', marginTop: 4 }}>
+            <button type="button" className="study-btn" disabled={deckBusy} onClick={() => setRenameModalOpen(false)}>Huỷ</button>
+            <button type="submit" className="study-btn primary" disabled={deckBusy}>{deckBusy ? 'Đang lưu…' : 'Lưu tên'}</button>
+          </div>
+        </form>
+      </Modal>
     </div>
   );
 }

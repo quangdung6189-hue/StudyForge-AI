@@ -48,7 +48,7 @@ beforeAll(async () => {
   if (result.status !== 0) throw new Error(`Test database initialization failed: ${result.stderr || result.stdout}`);
   keyPair = await generateKeyPair('RS256', { extractable: true });
   jwk = { ...await exportJWK(keyPair.publicKey), kid: 'test-google-key', alg: 'RS256', use: 'sig' };
-});
+}, 60000);
 
 beforeEach(() => {
   fixture.cookies.clear();

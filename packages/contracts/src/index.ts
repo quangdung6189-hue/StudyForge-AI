@@ -14,11 +14,17 @@ const PasswordSchema = z.string().min(12).max(72).refine(v => Buffer.byteLength(
 export const RegisterSchema = z.strictObject({
   email: EmailSchema, password: PasswordSchema, name: z.string().trim().min(1).max(100),
   role: z.enum(['student', 'teacher']).default('student'),
+  inviteCode: z.string().trim().max(64).optional(),
 });
 export const LoginSchema = z.strictObject({ email: EmailSchema, password: z.string().min(1).max(200) });
 export const TokenSchema = z.strictObject({ token: z.string().regex(/^[a-f0-9]{64}$/) });
 export const ForgotPasswordSchema = z.strictObject({ email: EmailSchema });
 export const ResetPasswordSchema = TokenSchema.extend({ password: PasswordSchema });
+export const ProfileUpdateSchema = z.strictObject({
+  name: z.string().trim().min(1).max(100).optional(),
+  currentPassword: z.string().min(1).max(200).optional(),
+  newPassword: PasswordSchema.optional(),
+}).refine(v => v.name !== undefined || v.newPassword !== undefined, 'Cần cung cấp thông tin cần cập nhật');
 export const UserSchema = z.strictObject({ id: IdSchema, email: EmailSchema, name: z.string(), role: RoleSchema });
 export type UserDTO = z.infer<typeof UserSchema>;
 
@@ -130,19 +136,63 @@ export const AttemptStartSchema = z.strictObject({ quizId: IdSchema.optional(), 
 export const AnswerMapSchema = z.record(IdSchema, z.array(z.string().max(4000)).max(20)).refine(v => Object.keys(v).length <= 100, 'Too many answers');
 export const SaveAnswersSchema = z.strictObject({ answers: AnswerMapSchema });
 export type AnswerMap = z.infer<typeof AnswerMapSchema>;
-export const AttemptStartResponseSchema = z.strictObject({
-  attemptId: IdSchema, quizTitle: z.string(), durationMinutes: z.number(), startedAt: z.iso.datetime(), expiresAt: z.iso.datetime(), questions: z.array(StudentAttemptQuestionSchema), isPracticeMode: z.boolean().optional(),
+export const PracticeFeedbackSchema = z.strictObject({
+  questionId: IdSchema,
+  correct: z.boolean(),
+  credit: z.number(),
+  earnedPoints: z.number(),
+  points: z.number(),
+  correctOptionIds: z.array(IdSchema),
+  acceptedAnswers: z.array(z.string()),
+  pairs: z.array(MatchPairSchema).optional(),
+  explanation: z.string(),
+  sourceRefs: z.array(z.strictObject({ quote: z.string() })),
 });
+export type PracticeFeedbackDTO = z.infer<typeof PracticeFeedbackSchema>;
 export const GradedQuestionSchema = z.strictObject({
-  questionId: IdSchema, earnedPoints: z.number(), points: z.number(), correct: z.boolean(),
-  correctOptionIds: z.array(IdSchema), acceptedAnswers: z.array(z.string()), explanation: z.string(), sourceRefs: z.array(SourceRefSchema),
-  type: AnyQuestionTypeSchema.optional(), difficulty: DifficultySchema.optional(),
+  questionId: IdSchema,
+  displayIndex: z.number().int().min(1).optional(),
+  stem: z.string().optional(),
+  options: z.array(OptionSchema).optional(),
+  studentAnswer: z.array(z.string()).optional(),
+  earnedPoints: z.number(),
+  points: z.number(),
+  correct: z.boolean(),
+  isCorrect: z.boolean().optional(),
+  correctOptionIds: z.array(IdSchema).optional(),
+  acceptedAnswers: z.array(z.string()).optional(),
+  explanation: z.string().optional(),
+  sourceRefs: z.array(SourceRefSchema).optional(),
+  type: AnyQuestionTypeSchema.optional(),
+  difficulty: DifficultySchema.optional(),
   pairs: z.array(MatchPairSchema).optional(),
   // text answer that did not match exactly and has no teacher decision yet
-  pendingReview: z.boolean().optional(), feedback: z.string().optional(),
+  pendingReview: z.boolean().optional(),
+  feedback: z.string().optional(),
 });
 export const AttemptGradedResultSchema = z.strictObject({ questions: z.array(GradedQuestionSchema), byTopic: z.record(z.string(), z.object({ earnedPoints: z.number(), totalPoints: z.number() })) });
 export type AttemptGradedResultDTO = z.infer<typeof AttemptGradedResultSchema>;
+export const AttemptStartResponseSchema = z.strictObject({
+  attemptId: IdSchema,
+  quizId: IdSchema,
+  quizTitle: z.string(),
+  durationMinutes: z.number(),
+  startedAt: z.iso.datetime(),
+  expiresAt: z.iso.datetime(),
+  serverNow: z.iso.datetime(),
+  questions: z.array(StudentAttemptQuestionSchema),
+  answers: AnswerMapSchema,
+  checked: z.record(IdSchema, PracticeFeedbackSchema),
+  isSubmitted: z.boolean(),
+  isPracticeMode: z.boolean(),
+  maxAttempts: z.number().int().nullable(),
+  attemptsUsed: z.number().int().nonnegative(),
+  score: z.number().optional(),
+  totalPoints: z.number().optional(),
+  passed: z.boolean().optional(),
+  details: AttemptGradedResultSchema.optional(),
+});
+export type AttemptStartResponse = z.infer<typeof AttemptStartResponseSchema>;
 export const ReviewRatingSchema = z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3)]);
 export type ReviewRating = z.infer<typeof ReviewRatingSchema>;
 export const AttemptSubmitResponseSchema = z.strictObject({

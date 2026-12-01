@@ -1,13 +1,14 @@
 import { randomInt, randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { db, transaction } from '@studyforge/db';
-import { applyOverrides, itemAnalysis, scheduleReview, previewIntervals } from '@studyforge/core';
+import { applyOverrides, itemAnalysis, scheduleReview, previewIntervals, seededShuffle } from '@studyforge/core';
 import { gatewayFromEnv } from '@studyforge/ai';
 import type { AnswerMap, AttemptGradedResultDTO, FullQuestionDTO, QuizSnapshot, UserDTO } from '@studyforge/contracts';
 import { DalError, toQuestionDTO } from './data-access';
 import { isPracticeQuiz, practiceFeedback } from './practice';
 import { analyzeDocument } from './question-sections';
 import { saveQuiz } from './quiz-save';
+import { validateAudioMagicBytes } from '@/lib/file-signatures';
 
 const VN_DAY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Ho_Chi_Minh' });
 const dayKey = (date: Date) => VN_DAY.format(date);
@@ -31,22 +32,44 @@ export function answerText(q: FullQuestionDTO): string {
 // ==================== Practice: instant feedback ====================
 
 export async function checkPracticeAnswer(userId: string, attemptId: string, questionId: string, values: string[]) {
-  const attempt = await db.attempt.findFirst({ where: { id: attemptId, userId }, include: { quizVersion: true, quiz: { select: { description: true } } } });
-  if (!attempt) throw new DalError('NOT_FOUND', 'Lượt làm bài không tồn tại');
-  const snapshot = attempt.quizVersion.snapshot as unknown as QuizSnapshot;
-  if (!isPracticeQuiz(attempt.quiz.description, snapshot)) throw new DalError('FORBIDDEN', 'Chỉ bài luyện tập mới xem đáp án ngay. Bài kiểm tra công bố đáp án sau khi nộp.');
-  if (attempt.status === 'submitted') throw new DalError('CONFLICT', 'Bài đã được nộp');
-  if (attempt.expiresAt.getTime() <= Date.now()) throw new DalError('EXPIRED', 'Thời gian làm bài đã kết thúc');
-  const existing = await db.attemptAnswer.findUnique({ where: { attemptId_questionId: { attemptId, questionId } } });
-  if (existing?.checkedAt) return practiceFeedback(snapshot, attempt.seed, questionId, existing.values as string[]);
-  const feedback = practiceFeedback(snapshot, attempt.seed, questionId, values); // validates ids before saving
-  const now = new Date();
-  await db.attemptAnswer.upsert({
-    where: { attemptId_questionId: { attemptId, questionId } },
-    create: { attemptId, questionId, values, savedAt: now, checkedAt: now },
-    update: { values, savedAt: now, checkedAt: now },
+  return transaction(async tx => {
+    const attempt = await tx.attempt.findFirst({
+      where: { id: attemptId, userId },
+      include: { quizVersion: true, quiz: { select: { description: true } } },
+    });
+    if (!attempt) throw new DalError('NOT_FOUND', 'Lượt làm bài không tồn tại');
+    const snapshot = attempt.quizVersion.snapshot as unknown as QuizSnapshot;
+    if (!isPracticeQuiz(attempt.quiz.description)) {
+      throw new DalError('FORBIDDEN', 'Chỉ bài luyện tập mới xem đáp án ngay. Bài kiểm tra công bố đáp án sau khi nộp.');
+    }
+    if (attempt.status === 'submitted') throw new DalError('CONFLICT', 'Bài đã được nộp');
+    const now = new Date();
+    if (attempt.expiresAt.getTime() <= now.getTime()) throw new DalError('EXPIRED', 'Thời gian làm bài đã kết thúc');
+
+    const guard = await tx.attempt.updateMany({
+      where: { id: attemptId, userId, status: 'started', expiresAt: { gt: now } },
+      data: { updatedAt: now },
+    });
+    if (guard.count === 0) {
+      const latest = await tx.attempt.findFirst({
+        where: { id: attemptId, userId },
+        select: { status: true, expiresAt: true },
+      });
+      if (!latest) throw new DalError('NOT_FOUND', 'Lượt làm bài không tồn tại');
+      if (latest.status === 'submitted') throw new DalError('CONFLICT', 'Bài đã được nộp');
+      throw new DalError('EXPIRED', 'Thời gian làm bài đã kết thúc');
+    }
+
+    const existing = await tx.attemptAnswer.findUnique({ where: { attemptId_questionId: { attemptId, questionId } } });
+    if (existing?.checkedAt) return practiceFeedback(snapshot, attempt.seed, questionId, existing.values as string[]);
+    const feedback = practiceFeedback(snapshot, attempt.seed, questionId, values); // validates ids before saving
+    await tx.attemptAnswer.upsert({
+      where: { attemptId_questionId: { attemptId, questionId } },
+      create: { attemptId, questionId, values, savedAt: now, checkedAt: now },
+      update: { values, savedAt: now, checkedAt: now },
+    });
+    return feedback;
   });
-  return feedback;
 }
 
 // ==================== History & progress ====================
@@ -86,6 +109,118 @@ export async function listAttemptHistory(userId: string) {
   };
 }
 
+export async function getAttemptHistoryDetail(userId: string, idOrAttemptId: string) {
+  const record = await db.attemptRecord.findFirst({
+    where: {
+      userId,
+      OR: [{ id: idOrAttemptId }, { attemptId: idOrAttemptId }],
+    },
+    orderBy: { submittedAt: 'desc' },
+    include: {
+      quiz: { select: { id: true, title: true, shareCode: true, allowReview: true } },
+      overrides: true,
+    },
+  });
+  if (!record) throw new DalError('NOT_FOUND', 'Không tìm thấy kết quả làm bài');
+
+  const [version, attempt] = await Promise.all([
+    db.quizVersion.findUnique({ where: { id: record.quizVersionId } }),
+    db.attempt.findUnique({ where: { id: record.attemptId }, select: { seed: true } }),
+  ]);
+
+  const snapshot = version?.snapshot as unknown as QuizSnapshot | undefined;
+  const rawResult = (record.result as unknown as AttemptGradedResultDTO | null) ?? { questions: [], byTopic: {} };
+  const decodedAnswers = (record.answers as AnswerMap | null) ?? {};
+  const gradedMap = new Map((rawResult.questions ?? []).map(q => [q.questionId, q]));
+  const overrideMap = new Map(record.overrides.map(o => [o.questionId, o]));
+  const allowReview = record.quiz.allowReview;
+
+  const orderedSnapshot = snapshot
+    ? attempt?.seed
+      ? seededShuffle(snapshot.questions, `${attempt.seed}:questions`)
+      : snapshot.questions
+    : [];
+
+  const questions: AttemptGradedResultDTO['questions'] = orderedSnapshot.length
+    ? orderedSnapshot.map((q, index) => {
+        const g = gradedMap.get(q.id);
+        const o = overrideMap.get(q.id);
+        const confirmed = o?.status === 'confirmed';
+        const earnedPoints = confirmed ? Math.max(0, Math.min(q.points, o.points)) : (g?.earnedPoints ?? 0);
+        const isCorrect = confirmed ? earnedPoints >= q.points : Boolean(g?.correct);
+        const studentAnswer = g?.studentAnswer ?? decodedAnswers[q.id] ?? [];
+        const feedback = confirmed ? o.feedback : g?.feedback;
+        return {
+          questionId: q.id,
+          displayIndex: index + 1,
+          stem: q.stem,
+          type: q.type,
+          difficulty: q.difficulty,
+          options: q.options,
+          studentAnswer,
+          earnedPoints,
+          points: q.points,
+          correct: isCorrect,
+          isCorrect,
+          ...(g?.pendingReview && !confirmed ? { pendingReview: true } : {}),
+          ...(feedback ? { feedback } : {}),
+          ...(allowReview
+            ? {
+                correctOptionIds: q.correctOptionIds,
+                acceptedAnswers: q.acceptedAnswers,
+                explanation: q.explanation,
+                sourceRefs: q.sourceRefs,
+                ...(q.pairs?.length ? { pairs: q.pairs } : {}),
+              }
+            : {}),
+        };
+      })
+    : (rawResult.questions ?? []).map((g, index) => ({
+        questionId: g.questionId,
+        displayIndex: g.displayIndex ?? index + 1,
+        ...(g.stem !== undefined ? { stem: g.stem } : {}),
+        ...(g.type !== undefined ? { type: g.type } : {}),
+        ...(g.difficulty !== undefined ? { difficulty: g.difficulty } : {}),
+        ...(g.options !== undefined ? { options: g.options } : {}),
+        ...(g.studentAnswer !== undefined ? { studentAnswer: g.studentAnswer } : {}),
+        earnedPoints: g.earnedPoints,
+        points: g.points,
+        correct: g.correct,
+        isCorrect: g.isCorrect ?? g.correct,
+        ...(g.pendingReview ? { pendingReview: true } : {}),
+        ...(g.feedback ? { feedback: g.feedback } : {}),
+        ...(allowReview
+          ? {
+              ...(g.correctOptionIds !== undefined ? { correctOptionIds: g.correctOptionIds } : {}),
+              ...(g.acceptedAnswers !== undefined ? { acceptedAnswers: g.acceptedAnswers } : {}),
+              ...(g.explanation !== undefined ? { explanation: g.explanation } : {}),
+              ...(g.sourceRefs !== undefined ? { sourceRefs: g.sourceRefs } : {}),
+              ...(g.pairs !== undefined ? { pairs: g.pairs } : {}),
+            }
+          : {}),
+      }));
+
+  return {
+    recordId: record.id,
+    attemptId: record.attemptId,
+    quizId: record.quizId,
+    quizTitle: record.quiz.title,
+    shareCode: record.quiz.shareCode,
+    allowReview,
+    score: record.score,
+    totalPoints: record.totalPoints,
+    percent: record.totalPoints > 0 ? Math.round((record.score / record.totalPoints) * 1000) / 10 : 0,
+    passed: record.passed,
+    startedAt: record.startedAt.toISOString(),
+    submittedAt: record.submittedAt.toISOString(),
+    durationSec: Math.max(0, Math.round((record.submittedAt.getTime() - record.startedAt.getTime()) / 1000)),
+    details: {
+      questions,
+      byTopic: rawResult.byTopic ?? {},
+    },
+  };
+}
+
 // ==================== Spaced repetition ====================
 
 type CardSeed = { sourceKey: string; front: string; back: string; explanation: string; citation: string };
@@ -105,12 +240,16 @@ async function upsertCards(userId: string, deck: string, cards: CardSeed[]) {
 
 /** Wrong answers of a submitted attempt become review cards (only when the quiz lets students see answers). */
 export async function cardsFromAttempt(userId: string, attemptId: string) {
-  const record = await db.attemptRecord.findFirst({ where: { attemptId, userId }, orderBy: { submittedAt: 'desc' } });
+  const record = await db.attemptRecord.findFirst({
+    where: { attemptId, userId },
+    orderBy: { submittedAt: 'desc' },
+    include: { quiz: { select: { allowReview: true } } },
+  });
   if (!record) throw new DalError('NOT_FOUND', 'Chưa có kết quả nộp bài cho lượt này');
   const version = await db.quizVersion.findUnique({ where: { id: record.quizVersionId } });
   const snapshot = version?.snapshot as unknown as QuizSnapshot | undefined;
   if (!snapshot) throw new DalError('NOT_FOUND', 'Không tìm thấy đề thi');
-  if (!snapshot.allowReview) throw new DalError('FORBIDDEN', 'Giáo viên chưa cho phép xem đáp án của đề này.');
+  if (!record.quiz.allowReview) throw new DalError('FORBIDDEN', 'Giáo viên chưa cho phép xem đáp án của đề này.');
   const graded = new Map(((record.result as unknown as AttemptGradedResultDTO).questions ?? []).map(q => [q.questionId, q]));
   const cards: CardSeed[] = snapshot.questions
     .filter(q => graded.get(q.id) && !graded.get(q.id)!.correct)
@@ -161,15 +300,71 @@ export async function listStudyCards(userId: string, options: { deck?: string; d
 }
 
 export async function reviewStudyCard(userId: string, cardId: string, rating: 0 | 1 | 2 | 3) {
-  const card = await db.reviewCard.findFirst({ where: { id: cardId, userId } });
-  if (!card) throw new DalError('NOT_FOUND', 'Thẻ ôn tập không tồn tại');
-  const now = new Date();
-  const next = scheduleReview(card, rating, now);
-  const [updated] = await db.$transaction([
-    db.reviewCard.update({ where: { id: card.id }, data: { ...next, lastReviewedAt: now } }),
-    db.reviewLog.create({ data: { cardId: card.id, userId, rating, reviewedAt: now } }),
-  ]);
-  return cardDTO(updated);
+  return transaction(async tx => {
+    const card = await tx.reviewCard.findFirst({ where: { id: cardId, userId } });
+    if (!card) throw new DalError('NOT_FOUND', 'Thẻ ôn tập không tồn tại');
+    const now = new Date();
+    const next = scheduleReview(card, rating, now);
+    const updated = await tx.reviewCard.updateMany({
+      where: {
+        id: card.id,
+        userId,
+        repetitions: card.repetitions,
+        lapses: card.lapses,
+        intervalDays: card.intervalDays,
+        lastReviewedAt: card.lastReviewedAt,
+      },
+      data: { ...next, lastReviewedAt: now },
+    });
+    if (updated.count !== 1) {
+      throw new DalError('CONFLICT', 'Thẻ vừa được ôn tập ở thao tác khác. Hãy thử lại.');
+    }
+    await tx.reviewLog.create({ data: { cardId: card.id, userId, rating, reviewedAt: now } });
+    const refreshed = await tx.reviewCard.findUniqueOrThrow({ where: { id: card.id } });
+    return cardDTO(refreshed);
+  });
+}
+
+export async function renameStudyDeck(userId: string, deckId: string, title: string) {
+  const cleanTitle = title.trim().slice(0, 72);
+  if (!cleanTitle) throw Object.assign(new Error('Tên bộ thẻ không hợp lệ.'), { code: 'INVALID_INPUT' });
+  const targetDeck = cleanTitle.startsWith('custom:') ? cleanTitle.slice(0, 80) : `custom:${cleanTitle}`.slice(0, 80);
+  if (targetDeck === deckId) {
+    return { id: targetDeck, title: targetDeck.startsWith('custom:') ? targetDeck.slice(7) : targetDeck, updated: 0 };
+  }
+  return transaction(async tx => {
+    const existingCount = await tx.reviewCard.count({ where: { userId, deck: deckId } });
+    if (existingCount === 0) throw new DalError('NOT_FOUND', 'Bộ thẻ không tồn tại.');
+    const collision = await tx.reviewCard.count({ where: { userId, deck: targetDeck } });
+    if (collision > 0) throw new DalError('CONFLICT', 'Tên bộ thẻ này đã tồn tại.');
+    const res = await tx.reviewCard.updateMany({ where: { userId, deck: deckId }, data: { deck: targetDeck } });
+    return { id: targetDeck, title: targetDeck.startsWith('custom:') ? targetDeck.slice(7) : targetDeck, updated: res.count };
+  });
+}
+
+export async function deleteStudyDeck(userId: string, deckId: string) {
+  const res = await db.reviewCard.deleteMany({ where: { userId, deck: deckId } });
+  if (res.count === 0) throw new DalError('NOT_FOUND', 'Bộ thẻ không tồn tại.');
+  return { id: deckId, deleted: res.count, success: true };
+}
+
+export async function addStudyCard(
+  userId: string,
+  deckId: string,
+  input: { front: string; back: string; explanation?: string; citation?: string }
+) {
+  const created = await db.reviewCard.create({
+    data: {
+      userId,
+      deck: deckId,
+      sourceKey: `manual:${randomUUID()}`,
+      front: clip(input.front.trim(), 6000),
+      back: clip(input.back.trim(), 4000),
+      explanation: clip((input.explanation ?? '').trim(), 6000),
+      citation: clip((input.citation ?? '').trim(), 600),
+    },
+  });
+  return cardDTO(created);
 }
 
 export async function studyStats(userId: string) {
@@ -201,7 +396,15 @@ export async function studyStats(userId: string) {
   return {
     total, due, streak,
     reviewedToday: logs.filter(l => dayKey(l.reviewedAt) === today).length,
-    decks: decks.map(d => ({ id: d.deck, title: docTitles.get(d.deck) ?? attemptTitles.get(d.deck) ?? 'Bộ thẻ', cards: d._count._all, due: dueMap.get(d.deck) ?? 0 })),
+    decks: decks.map(d => ({
+      id: d.deck,
+      title:
+        docTitles.get(d.deck) ??
+        attemptTitles.get(d.deck) ??
+        (d.deck.startsWith('custom:') ? d.deck.slice(7) : d.deck || 'Bộ thẻ'),
+      cards: d._count._all,
+      due: dueMap.get(d.deck) ?? 0,
+    })),
   };
 }
 
@@ -219,9 +422,28 @@ function creditsOf(result: AttemptGradedResultDTO) {
   return Object.fromEntries((result.questions ?? []).map(q => [q.questionId, q.points > 0 ? q.earnedPoints / q.points : 0]));
 }
 
-export async function quizAnalytics(ownerId: string, quizId: string) {
+export async function quizAnalytics(
+  ownerId: string,
+  quizId: string,
+  options?: { page?: number; limit?: number }
+) {
   const { quiz, snapshot } = await ownedQuizWithSnapshot(ownerId, quizId);
-  const all = await db.attemptRecord.findMany({ where: { quizId }, orderBy: { submittedAt: 'desc' }, include: { user: { select: { id: true, name: true, email: true } } } });
+  const all = await db.attemptRecord.findMany({
+    where: { quizId },
+    orderBy: { submittedAt: 'desc' },
+    take: 5000,
+    select: {
+      id: true,
+      userId: true,
+      score: true,
+      totalPoints: true,
+      passed: true,
+      submittedAt: true,
+      answers: true,
+      result: true,
+      user: { select: { id: true, name: true, email: true } },
+    },
+  });
   // Class statistics use each student's latest submission.
   const latest = [...new Map(all.map(r => [r.userId, r])).values()];
   const percents = latest.map(r => (r.totalPoints > 0 ? (r.score / r.totalPoints) * 100 : 0));
@@ -232,6 +454,12 @@ export async function quizAnalytics(ownerId: string, quizId: string) {
   for (const p of percents) histogram[Math.min(9, Math.floor(p / 10))].count++;
   const items = itemAnalysis(snapshot.questions, latest.map(r => ({ score: r.score, answers: r.answers as AnswerMap, credits: creditsOf(r.result as unknown as AttemptGradedResultDTO) })));
   const stats = new Map(items.map(i => [i.questionId, i]));
+
+  const hasPaging = options?.page !== undefined || options?.limit !== undefined;
+  const page = Math.max(1, Math.floor(options?.page ?? 1));
+  const limit = Math.min(200, Math.max(1, Math.floor(options?.limit ?? 50)));
+  const pagedLatest = hasPaging ? latest.slice((page - 1) * limit, page * limit) : latest;
+
   return {
     quiz: { id: quiz.id, title: quiz.title, shareCode: quiz.shareCode, allowReview: quiz.allowReview },
     summary: {
@@ -247,10 +475,11 @@ export async function quizAnalytics(ownerId: string, quizId: string) {
       answer: answerText(q),
       ...(stats.get(q.id) ?? { responses: 0, correctRate: 0, discrimination: null, optionCounts: {}, blank: 0 }),
     })),
-    students: latest.map(r => ({
+    students: pagedLatest.map(r => ({
       recordId: r.id, name: r.user.name, email: r.user.email, score: r.score, totalPoints: r.totalPoints, passed: r.passed,
       submittedAt: r.submittedAt.toISOString(), credits: creditsOf(r.result as unknown as AttemptGradedResultDTO),
     })),
+    pagination: { page, limit: hasPaging ? limit : Math.max(1, latest.length), total: latest.length },
   };
 }
 
@@ -274,9 +503,18 @@ export async function quizAnalyticsCsv(ownerId: string, quizId: string) {
 
 // ==================== AI-assisted grading (teacher confirms) ====================
 
-export async function gradingQueue(ownerId: string, quizId: string) {
+export async function gradingQueue(
+  ownerId: string,
+  quizId: string,
+  options?: { page?: number; limit?: number; status?: 'todo' | 'all' }
+) {
   const { snapshot } = await ownedQuizWithSnapshot(ownerId, quizId);
-  const records = await db.attemptRecord.findMany({ where: { quizId }, orderBy: { submittedAt: 'desc' }, include: { user: { select: { name: true, email: true } }, overrides: true } });
+  const records = await db.attemptRecord.findMany({
+    where: { quizId },
+    orderBy: { submittedAt: 'desc' },
+    take: 2000,
+    include: { user: { select: { name: true, email: true } }, overrides: true },
+  });
   const questions = new Map(snapshot.questions.map(q => [q.id, q]));
   const items = [];
   for (const r of records) {
@@ -287,6 +525,7 @@ export async function gradingQueue(ownerId: string, quizId: string) {
       if (!q || (q.type !== 'short' && q.type !== 'fill')) continue;
       const override = overrides.get(g.questionId);
       if (!g.pendingReview && !override) continue;
+      if (options?.status === 'todo' && override?.status === 'confirmed') continue;
       items.push({
         recordId: r.id, questionId: q.id, student: r.user.name, email: r.user.email, submittedAt: r.submittedAt.toISOString(),
         stem: q.stem, acceptedAnswers: q.acceptedAnswers, rubric: q.rubric ?? '', points: q.points,
@@ -295,11 +534,24 @@ export async function gradingQueue(ownerId: string, quizId: string) {
       });
     }
   }
-  return { quizTitle: snapshot.title, items };
+  const hasPaging = options?.page !== undefined || options?.limit !== undefined;
+  const page = Math.max(1, Math.floor(options?.page ?? 1));
+  const limit = Math.min(200, Math.max(1, Math.floor(options?.limit ?? 50)));
+  const pagedItems = hasPaging ? items.slice((page - 1) * limit, page * limit) : items;
+  return {
+    quizTitle: snapshot.title,
+    items: pagedItems,
+    total: items.length,
+    page,
+    limit: hasPaging ? limit : Math.max(1, items.length),
+  };
 }
 
-async function gradingContext(ownerId: string, recordId: string, questionId: string) {
-  const record = await db.attemptRecord.findFirst({ where: { id: recordId, quiz: { ownerId } }, include: { overrides: true } });
+async function gradingContext(ownerId: string, recordId: string, questionId: string, quizId?: string) {
+  const record = await db.attemptRecord.findFirst({
+    where: { id: recordId, ...(quizId ? { quizId } : {}), quiz: { ownerId } },
+    include: { overrides: true },
+  });
   if (!record) throw new DalError('NOT_FOUND', 'Bài làm không tồn tại hoặc bạn không có quyền chấm');
   const version = await db.quizVersion.findUnique({ where: { id: record.quizVersionId } });
   const question = (version?.snapshot as unknown as QuizSnapshot | undefined)?.questions.find(q => q.id === questionId);
@@ -310,8 +562,8 @@ async function gradingContext(ownerId: string, recordId: string, questionId: str
 const SuggestionSchema = z.strictObject({ fraction: z.number().min(0).max(1), feedback: z.string().trim().min(1).max(600) });
 
 /** AI proposes points; it is stored as ai_suggested and never counts until a teacher confirms it. */
-export async function suggestGrade(ownerId: string, recordId: string, questionId: string) {
-  const { question, answer } = await gradingContext(ownerId, recordId, questionId);
+export async function suggestGrade(ownerId: string, recordId: string, questionId: string, quizId?: string) {
+  const { question, answer } = await gradingContext(ownerId, recordId, questionId, quizId);
   if (!answer.trim()) throw new DalError('CONFLICT', 'Học sinh bỏ trống câu này');
   const suggestion = await gatewayFromEnv().structured({
     schema: SuggestionSchema, name: 'StudyForgeGrade', purpose: 'review',
@@ -327,8 +579,8 @@ export async function suggestGrade(ownerId: string, recordId: string, questionId
   return { points: saved.points, feedback: saved.feedback, origin: saved.origin, status: saved.status };
 }
 
-export async function confirmGrade(ownerId: string, recordId: string, questionId: string, points: number, feedback: string) {
-  const { record, question } = await gradingContext(ownerId, recordId, questionId);
+export async function confirmGrade(ownerId: string, recordId: string, questionId: string, points: number, feedback: string, quizId?: string) {
+  const { record, question } = await gradingContext(ownerId, recordId, questionId, quizId);
   const clamped = Math.max(0, Math.min(question.points, Math.round(points * 100) / 100));
   return transaction(async tx => {
     await tx.gradingOverride.upsert({
@@ -489,6 +741,30 @@ export async function myAssignments(userId: string) {
 
 // ==================== Question bank ====================
 
+function mapBankRow(q: any) {
+  const dto = toQuestionDTO(q);
+  return {
+    id: q.id,
+    type: dto.type,
+    stem: dto.stem,
+    difficulty: dto.difficulty,
+    topic: dto.topic,
+    tags: dto.tags ?? [],
+    answerOrigin: dto.answerOrigin,
+    reviewed: dto.reviewed,
+    points: dto.points,
+    explanation: dto.explanation,
+    rubric: dto.rubric ?? null,
+    answer: answerText(dto),
+    options: dto.options.map(o => o.text),
+    documentId: q.bank.documentId,
+    documentTitle: q.bank.document.title,
+    quizId: q.bank.quiz?.id ?? null,
+    quizTitle: q.bank.quiz?.title ?? q.bank.document.title,
+    isPublished: q.bank.quiz?.isPublished ?? false,
+  };
+}
+
 export async function listBankQuestions(ownerId: string) {
   const questions = await db.question.findMany({
     where: { bank: { ownerId } },
@@ -496,23 +772,201 @@ export async function listBankQuestions(ownerId: string) {
     take: 1500,
     include: { options: { orderBy: { position: 'asc' } }, bank: { select: { id: true, documentId: true, document: { select: { title: true } }, quiz: { select: { id: true, title: true, isPublished: true } } } } },
   });
-  return questions.map(q => {
-    const dto = toQuestionDTO(q);
-    return {
-      id: q.id, type: dto.type, stem: dto.stem, difficulty: dto.difficulty, topic: dto.topic, tags: dto.tags ?? [], answerOrigin: dto.answerOrigin,
-      reviewed: dto.reviewed, points: dto.points, answer: answerText(dto), options: dto.options.map(o => o.text),
-      documentId: q.bank.documentId, documentTitle: q.bank.document.title,
-      quizId: q.bank.quiz?.id ?? null, quizTitle: q.bank.quiz?.title ?? q.bank.document.title, isPublished: q.bank.quiz?.isPublished ?? false,
-    };
-  });
+  return questions.map(mapBankRow);
+}
+
+export async function listBankQuestionsPage(
+  ownerId: string,
+  options?: {
+    page?: number;
+    limit?: number;
+    type?: string;
+    difficulty?: string;
+    documentId?: string;
+    tag?: string;
+    search?: string;
+  }
+) {
+  const page = Math.max(1, Math.floor(options?.page ?? 1));
+  const limit = Math.min(200, Math.max(1, Math.floor(options?.limit ?? 50)));
+  const cleanSearch = options?.search?.trim();
+  const cleanTag = options?.tag?.trim();
+
+  const where: any = {
+    bank: {
+      ownerId,
+      ...(options?.documentId ? { documentId: options.documentId } : {}),
+    },
+    ...(options?.type && options.type !== 'all' ? { type: options.type } : {}),
+    ...(options?.difficulty && options.difficulty !== 'all' ? { difficulty: options.difficulty } : {}),
+    ...(cleanSearch
+      ? {
+          OR: [
+            { stem: { contains: cleanSearch } },
+            { topic: { contains: cleanSearch } },
+          ],
+        }
+      : {}),
+  };
+
+  if (cleanTag && cleanTag !== 'all') {
+    const allMatching = await db.question.findMany({
+      where,
+      orderBy: [{ bank: { createdAt: 'desc' } }, { position: 'asc' }],
+      take: 1500,
+      include: {
+        options: { orderBy: { position: 'asc' } },
+        bank: {
+          select: {
+            id: true,
+            documentId: true,
+            document: { select: { title: true } },
+            quiz: { select: { id: true, title: true, isPublished: true } },
+          },
+        },
+      },
+    });
+    const filtered = allMatching.map(mapBankRow).filter(item => item.tags.includes(cleanTag));
+    const total = filtered.length;
+    const items = filtered.slice((page - 1) * limit, page * limit);
+    return { items, total, page, limit };
+  }
+
+  const [rows, total] = await Promise.all([
+    db.question.findMany({
+      where,
+      orderBy: [{ bank: { createdAt: 'desc' } }, { position: 'asc' }],
+      skip: (page - 1) * limit,
+      take: limit,
+      include: {
+        options: { orderBy: { position: 'asc' } },
+        bank: {
+          select: {
+            id: true,
+            documentId: true,
+            document: { select: { title: true } },
+            quiz: { select: { id: true, title: true, isPublished: true } },
+          },
+        },
+      },
+    }),
+    db.question.count({ where }),
+  ]);
+
+  return {
+    items: rows.map(mapBankRow),
+    total,
+    page,
+    limit,
+  };
 }
 
 export async function updateQuestionMeta(ownerId: string, questionId: string, input: { tags?: string[]; difficulty?: FullQuestionDTO['difficulty']; topic?: string }) {
-  const question = await db.question.findFirst({ where: { id: questionId, bank: { ownerId } }, select: { id: true } });
+  return updateBankQuestion(ownerId, questionId, input);
+}
+
+export async function updateBankQuestion(
+  ownerId: string,
+  questionId: string,
+  input: {
+    tags?: string[];
+    difficulty?: FullQuestionDTO['difficulty'];
+    topic?: string;
+    stem?: string;
+    explanation?: string;
+    points?: number;
+    rubric?: string | null;
+  }
+) {
+  const question = await db.question.findFirst({
+    where: { id: questionId, bank: { ownerId } },
+    select: {
+      id: true,
+      bank: {
+        select: {
+          quiz: { select: { id: true, isPublished: true } },
+        },
+      },
+    },
+  });
   if (!question) throw new DalError('NOT_FOUND', 'Câu hỏi không tồn tại');
+
+  const contentChanged = input.stem !== undefined || input.explanation !== undefined || input.points !== undefined;
+  if (contentChanged && question.bank.quiz?.isPublished) {
+    throw new DalError('CONFLICT', 'Không thể sửa nội dung câu hỏi trong đề đã xuất bản.');
+  }
+
   const tags = input.tags ? [...new Set(input.tags.map(t => t.trim().slice(0, 40)).filter(Boolean))].slice(0, 12) : undefined;
-  await db.question.update({ where: { id: questionId }, data: { ...(tags ? { tags } : {}), ...(input.difficulty ? { difficulty: input.difficulty } : {}), ...(input.topic !== undefined ? { topic: input.topic.slice(0, 200) } : {}) } });
-  return { success: true, tags };
+  const resetReviewed = input.stem !== undefined || input.explanation !== undefined;
+
+  await db.question.update({
+    where: { id: questionId },
+    data: {
+      ...(tags ? { tags } : {}),
+      ...(input.difficulty ? { difficulty: input.difficulty } : {}),
+      ...(input.topic !== undefined ? { topic: input.topic.slice(0, 200) } : {}),
+      ...(input.stem !== undefined ? { stem: input.stem.trim() } : {}),
+      ...(input.explanation !== undefined ? { explanation: input.explanation.trim() } : {}),
+      ...(input.points !== undefined ? { points: input.points } : {}),
+      ...(input.rubric !== undefined ? { rubric: input.rubric } : {}),
+      ...(resetReviewed ? { reviewed: false } : {}),
+    },
+  });
+
+  return {
+    success: true,
+    id: questionId,
+    ...(tags ? { tags } : {}),
+    ...(resetReviewed ? { reviewed: false } : {}),
+  };
+}
+
+export async function deleteBankQuestion(ownerId: string, questionId: string) {
+  const question = await db.question.findFirst({
+    where: { id: questionId, bank: { ownerId } },
+    select: {
+      id: true,
+      bankId: true,
+      bank: {
+        select: {
+          id: true,
+          _count: { select: { questions: true } },
+          quiz: {
+            select: {
+              id: true,
+              isPublished: true,
+              _count: { select: { versions: true, attempts: true } },
+            },
+          },
+        },
+      },
+    },
+  });
+  if (!question) throw new DalError('NOT_FOUND', 'Câu hỏi không tồn tại');
+
+  const quiz = question.bank.quiz;
+  if (quiz && (quiz.isPublished || quiz._count.versions > 0 || quiz._count.attempts > 0)) {
+    throw new DalError('CONFLICT', 'Không thể xóa câu hỏi thuộc đề đã xuất bản hoặc đã có lượt làm bài.');
+  }
+  if (quiz && question.bank._count.questions <= 1) {
+    throw new DalError('CONFLICT', 'Đề thi phải giữ lại ít nhất một câu hỏi.');
+  }
+
+  return transaction(async tx => {
+    await tx.questionOption.deleteMany({ where: { questionId } });
+    await tx.question.delete({ where: { id: questionId } });
+    const remaining = await tx.question.findMany({
+      where: { bankId: question.bankId },
+      orderBy: { position: 'asc' },
+      select: { id: true, position: true },
+    });
+    for (let i = 0; i < remaining.length; i++) {
+      if (remaining[i].position !== i) {
+        await tx.question.update({ where: { id: remaining[i].id }, data: { position: i } });
+      }
+    }
+    return { id: questionId, success: true };
+  });
 }
 
 /** New draft quiz from selected bank questions (one source document, so every citation stays verifiable). */
@@ -541,15 +995,37 @@ export const AUDIO_TYPES = ['audio/mpeg', 'audio/mp3', 'audio/mp4', 'audio/x-m4a
 export const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
 
 export async function createMediaAsset(ownerId: string, mimeType: string, content: Uint8Array) {
-  if (!AUDIO_TYPES.includes(mimeType)) throw new DalError('CONFLICT', 'Chỉ hỗ trợ tệp âm thanh MP3, M4A, WAV, OGG hoặc WEBM');
-  if (!content.byteLength || content.byteLength > MAX_AUDIO_BYTES) throw new DalError('CONFLICT', 'Tệp âm thanh tối đa 8 MB');
+  if (!AUDIO_TYPES.includes(mimeType)) throw new DalError('INVALID_INPUT', 'Chỉ hỗ trợ tệp âm thanh MP3, M4A, WAV, OGG hoặc WEBM');
+  if (!content.byteLength || content.byteLength > MAX_AUDIO_BYTES) throw new DalError('INVALID_INPUT', 'Tệp âm thanh tối đa 8 MB');
+  const sig = validateAudioMagicBytes(content, mimeType);
+  if (!sig.valid) throw new DalError('INVALID_INPUT', sig.message ?? 'Nội dung tệp âm thanh không hợp lệ.');
   const asset = await db.mediaAsset.create({ data: { ownerId, mimeType, size: content.byteLength, content: Buffer.from(content) } });
   return { id: asset.id, url: `/api/media/${asset.id}`, size: asset.size };
 }
 
-export async function readMediaAsset(id: string) {
+export async function readMediaAsset(id: string, userId?: string) {
   const asset = await db.mediaAsset.findUnique({ where: { id } });
   if (!asset) throw new DalError('NOT_FOUND', 'Không tìm thấy tệp');
+  if (userId && asset.ownerId !== userId) {
+    const linked = await db.question.findFirst({
+      where: {
+        audioAssetId: id,
+        bank: {
+          quiz: {
+            OR: [
+              { attempts: { some: { userId } } },
+              { records: { some: { userId } } },
+              { assignments: { some: { classroom: { members: { some: { userId } } } } } },
+            ],
+          },
+        },
+      },
+      select: { id: true },
+    });
+    if (!linked) {
+      throw new DalError('FORBIDDEN', 'Bạn không có quyền truy cập tệp âm thanh này.');
+    }
+  }
   return asset;
 }
 

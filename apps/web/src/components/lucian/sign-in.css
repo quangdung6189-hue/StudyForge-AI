@@ -1,0 +1,544 @@
+.u062 {
+  position: relative;
+  width: 416px;
+  max-width: 100%;
+  border-radius: 20px;
+  background: var(--ux-surface);
+  box-shadow: var(--ux-shadow-strong), 0 0 0 1px var(--ux-line);
+  padding: 32px 30px 28px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  transition: transform .3s var(--ux-spring);
+}
+@media (max-width: 440px) {
+  .u062 {
+    padding: 24px 20px 22px;
+    border-radius: 16px;
+  }
+}
+.u062.shake {
+  animation: u062-shake .45s var(--ux-ease);
+}
+@keyframes u062-shake {
+  0%, 100% { transform: none; }
+  20% { transform: translate3d(-8px, 0, 0); }
+  40% { transform: translate3d(7px, 0, 0); }
+  60% { transform: translate3d(-5px, 0, 0); }
+  80% { transform: translate3d(3px, 0, 0); }
+}
+.u062-pane {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  flex: 1;
+}
+.u062 .u062-fields {
+  border: 0;
+  padding: 0;
+  margin: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+}
+.u062-head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 18px;
+}
+.u062-logo {
+  width: 40px;
+  height: 40px;
+  border-radius: 11px;
+  background: var(--ux-ink);
+  display: grid;
+  place-items: center;
+  color: var(--ux-page);
+  font-weight: 800;
+  font-size: 15px;
+  flex-shrink: 0;
+}
+.u062 h3 {
+  margin: 0;
+  font-size: 21px;
+  font-weight: 850;
+  letter-spacing: -0.025em;
+  color: var(--ux-ink);
+  line-height: 1.25;
+}
+.u062-sub {
+  margin: 3px 0 0;
+  font-size: 13px;
+  line-height: 1.48;
+  color: var(--ux-ink-3);
+}
+
+/* Lucian #401 Official Google Button */
+.u062 .u062-google {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 46px;
+  padding: 10px 16px;
+  margin-bottom: 12px;
+  border: 1px solid var(--ux-line-2);
+  border-radius: 12px;
+  background: var(--ux-surface);
+  color: var(--ux-ink);
+  font: inherit;
+  font-size: 14px;
+  font-weight: 650;
+  text-decoration: none;
+  text-align: center;
+  cursor: pointer;
+  touch-action: manipulation;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
+  transition: transform 0.2s var(--ux-ease), background-color 0.18s ease, border-color 0.18s ease, box-shadow 0.2s ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .u062 .u062-google:hover:not(:disabled) {
+    background: var(--ux-surface-2);
+    border-color: var(--ux-ink-3);
+    transform: translate3d(0, -1px, 0);
+    box-shadow: var(--ux-shadow);
+  }
+}
+.u062 .u062-google:active:not(:disabled) {
+  transform: scale(0.985);
+}
+.u062 .u062-google:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+.u401-ic {
+  position: relative;
+  width: 20px;
+  height: 20px;
+  flex: none;
+  display: grid;
+  place-items: center;
+}
+.u401-arc {
+  width: 20px;
+  height: 20px;
+  animation: u401-spin 0.9s linear infinite;
+}
+.u401-arc circle {
+  fill: none;
+  stroke-width: 2.6;
+  stroke-linecap: round;
+  stroke-dasharray: 8.6 41.7;
+}
+@keyframes u401-spin { to { transform: rotate(360deg); } }
+
+/* Hairline Divider */
+.u062 .u062-divider {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  color: var(--ux-ink-3);
+  font-size: 12px;
+  font-weight: 600;
+  margin: 6px 0 16px;
+}
+.u062 .u062-divider::before,
+.u062 .u062-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--ux-line);
+}
+.u062 .u062-google-note {
+  display: block;
+  text-align: center;
+  font-size: 12px;
+  color: var(--ux-ink-3);
+  margin: -4px 0 10px;
+}
+
+.u062-f {
+  display: flex;
+  flex-direction: column;
+  margin-bottom: 13px;
+}
+.u062-f-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 6px;
+}
+.u062-f label {
+  font-size: 12.8px;
+  font-weight: 650;
+  color: var(--ux-ink-2);
+  margin-bottom: 6px;
+}
+.u062-f-head label {
+  margin-bottom: 0;
+}
+.u062-link-btn {
+  background: none;
+  border: 0;
+  padding: 8px 10px;
+  margin: -8px -10px -8px 0;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 700;
+  color: var(--ux-accent-text);
+  cursor: pointer;
+  touch-action: manipulation;
+  text-decoration: none;
+}
+.u062-link-btn:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.u062-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-height: 46px;
+  border-radius: 11px;
+  background: var(--ux-surface-2);
+  border: 1px solid var(--ux-line-2);
+  overflow: hidden;
+  transition: border-color .18s ease, box-shadow .18s ease, background-color .18s ease;
+}
+.u062-box:hover {
+  border-color: var(--ux-ink-3);
+}
+.u062-box:focus-within {
+  background: var(--ux-surface);
+  border-color: var(--ux-accent);
+  box-shadow: 0 0 0 3px var(--ux-accent-soft);
+}
+.u062-box input, .u062-box select {
+  width: 100%;
+  min-height: 46px;
+  border: 0;
+  background: none;
+  padding: 0 14px;
+  font-size: 14.5px;
+  color: var(--ux-ink);
+  outline: none;
+}
+.u062-box input::placeholder {
+  color: var(--ux-ink-3);
+  opacity: 0.78;
+}
+
+@media (max-width: 768px) {
+  .u062-box input,
+  .u062-box select,
+  .u062-box textarea {
+    font-size: 16px;
+  }
+}
+
+/* Lucian #404 Animated Eyelid Toggle */
+.u062-eye {
+  width: 44px;
+  height: 44px;
+  margin-right: 1px;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+  color: var(--ux-ink-3);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  touch-action: manipulation;
+  transition: color .18s ease, background-color .18s ease;
+}
+.u062-eye:hover {
+  color: var(--ux-ink);
+  background: var(--ux-surface-3);
+}
+.u062-eye svg {
+  width: 19px;
+  height: 19px;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.u062-eye .lid {
+  transform-origin: 10px 10px;
+  transform: scaleY(0.12);
+  transition: transform .42s var(--ux-spring);
+}
+.u062-eye .lash {
+  transition: opacity .2s ease, transform .38s var(--ux-spring);
+}
+.u062-eye[aria-pressed="true"] .lid {
+  transform: none;
+}
+.u062-eye[aria-pressed="true"] .lash {
+  opacity: 0;
+  transform: translate3d(0, -3px, 0);
+}
+
+/* Lucian #404 Live 4-Segment Strength Meter & Checklist */
+.u404-meter-wrap {
+  margin-top: 10px;
+}
+.u404-st {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 18px;
+}
+.u404-bars {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+.u404-bars i {
+  position: relative;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--ux-surface-3);
+  overflow: hidden;
+}
+.u404-bars i::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  background: var(--pw-c, var(--ux-ink-3));
+  transform: scaleX(0);
+  transform-origin: left;
+  transition: transform .42s var(--ux-spring), background-color .25s ease;
+}
+.u404-bars i.is-on::after {
+  transform: none;
+}
+.u404-st em {
+  min-width: 66px;
+  text-align: right;
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--pw-c, var(--ux-ink-3));
+}
+.u404-meter-wrap[data-lv="1"] { --pw-c: var(--ux-danger); }
+.u404-meter-wrap[data-lv="2"] { --pw-c: var(--ux-warn); }
+.u404-meter-wrap[data-lv="3"],
+.u404-meter-wrap[data-lv="4"] { --pw-c: var(--ux-mint); }
+
+.u404-rules {
+  margin: 10px 0 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+.u404-rules li {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.2px;
+  font-weight: 550;
+  color: var(--ux-ink-3);
+  transition: color .25s ease;
+}
+.u404-rules svg {
+  width: 16px;
+  height: 16px;
+  flex: none;
+}
+.u404-rules circle {
+  fill: transparent;
+  stroke: var(--ux-line-2);
+  stroke-width: 1.6;
+  transition: fill .25s ease, stroke .25s ease;
+}
+.u404-rules path {
+  fill: none;
+  stroke: var(--ux-surface);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 12;
+  stroke-dashoffset: 12;
+  transition: stroke-dashoffset .3s var(--ux-ease) .06s;
+}
+.u404-rules li.is-ok {
+  color: var(--ux-ink);
+}
+.u404-rules li.is-ok circle {
+  fill: var(--ux-mint);
+  stroke: var(--ux-mint);
+}
+.u404-rules li.is-ok path {
+  stroke-dashoffset: 0;
+}
+
+.u062-caps {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ux-warn);
+  margin-top: 6px;
+}
+.u062-err {
+  font-size: 12.8px;
+  font-weight: 600;
+  color: var(--ux-danger);
+  margin-top: 6px;
+  line-height: 1.45;
+}
+.u062-status-box {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: color-mix(in oklab, var(--ux-mint) 11%, var(--ux-surface));
+  border: 1px solid color-mix(in oklab, var(--ux-mint) 32%, transparent);
+  color: var(--ux-ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.55;
+  margin-bottom: 14px;
+}
+.u062-go {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 46px;
+  margin-top: 10px;
+  border: 0;
+  border-radius: 12px;
+  background: var(--ux-ink);
+  color: var(--ux-page);
+  font-size: 14.5px;
+  font-weight: 750;
+  text-decoration: none;
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: background-color .18s ease, transform .15s ease, opacity .18s ease;
+}
+@media (hover: hover) and (pointer: fine) {
+  .u062-go:hover:not(:disabled) {
+    background: var(--ux-accent);
+    color: var(--ux-accent-ink);
+  }
+}
+.u062-go:active:not(:disabled) {
+  transform: scale(0.985);
+}
+.u062-go.busy {
+  opacity: 0.85;
+}
+.u062-go i {
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2.5px solid currentColor;
+  border-right-color: transparent;
+  animation: u062-spin .7s linear infinite;
+}
+.u062-go.ok {
+  background: var(--ux-mint);
+  color: var(--ux-mint-ink);
+}
+@keyframes u062-spin { to { transform: rotate(360deg); } }
+
+.u062-secondary-btn {
+  width: 100%;
+  min-height: 44px;
+  margin-top: 8px;
+  padding: 0 16px;
+  border-radius: 12px;
+  border: 1px solid var(--ux-line-2);
+  background: var(--ux-surface-2);
+  color: var(--ux-ink);
+  font: inherit;
+  font-size: 13.5px;
+  font-weight: 700;
+  cursor: pointer;
+  touch-action: manipulation;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  text-decoration: none;
+}
+.u062-secondary-btn:hover:not(:disabled) {
+  background: var(--ux-surface-3);
+}
+
+.u062-toggle-mode {
+  margin-top: 14px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--ux-ink-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.u062-toggle-mode button,
+.u062-toggle-mode a {
+  background: none;
+  border: 0;
+  color: var(--ux-accent-text);
+  font: inherit;
+  font-weight: 750;
+  cursor: pointer;
+  min-height: 44px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  touch-action: manipulation;
+}
+.u062-toggle-mode button:hover,
+.u062-toggle-mode a:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.u062 .u062-auth-error {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: color-mix(in oklab, var(--ux-danger) 10%, var(--ux-surface));
+  border: 1px solid color-mix(in oklab, var(--ux-danger) 28%, transparent);
+  color: var(--ux-danger);
+  font-size: 12.8px;
+  font-weight: 600;
+  line-height: 1.5;
+  margin-bottom: 14px;
+}
+.u062 .u062-current-account {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border-radius: 9px;
+  background: var(--ux-surface-2);
+  border: 1px solid var(--ux-line);
+  font-size: 12px;
+  color: var(--ux-ink-2);
+  overflow-wrap: anywhere;
+}
+@media (prefers-reduced-motion: reduce) {
+  .u062, .u062-eye .lid, .u062-eye .lash, .u404-bars i::after, .u404-rules path, .u062-go {
+    transition: none;
+  }
+  .u062.shake { animation: none; }
+}

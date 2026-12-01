@@ -1,13 +1,20 @@
 'use client';
-import { useDeferredValue, useEffect, useRef, useState } from 'react';
+import { Suspense, useDeferredValue, useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
+import dynamic from 'next/dynamic';
+import { useSearchParams } from 'next/navigation';
 import type { DocumentDTO, QuestionType } from '@studyforge/contracts';
 import type { analyzeDocument } from '@/server/question-sections';
 import { LucianUpload } from '@/components/lucian/LucianUpload';
 import { LucianDocumentTabs } from '@/components/lucian/LucianDocumentTabs';
-import { DocxViewer } from '@/components/DocxViewer';
+import { MathText } from '@/components/common/MathText';
 import { useFeedback } from '@/components/ui/Feedback';
 import './documents.css';
+
+const DocxViewer = dynamic(
+  () => import('@/components/DocxViewer').then((mod) => mod.DocxViewer),
+  { ssr: false, loading: () => <div className="docx-viewer-loading">Đang tải trình xem Word…</div> },
+);
 
 type Analysis = ReturnType<typeof analyzeDocument>;
 type Detail = DocumentDTO & { rawText: string | null; revision: number; tools?: { layoutReader: boolean }; chunks: { id: string; chunkIndex: number; content: string; pageNumber: number | null }[]; analysis: Analysis; extraction: { warnings: string[]; method: string; pages: { number: number; characters: number }[] } | null };
@@ -18,6 +25,26 @@ async function request<T>(url: string, init?: RequestInit): Promise<T> {
   return data;
 }
 export default function DocumentsPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="ux documents-studio">
+          <div className="documents-heading">
+            <span>TÀI LIỆU HỌC TẬP</span>
+            <h1>Đọc rõ tài liệu, học đúng trọng tâm</h1>
+            <p>Đối chiếu bản gốc, xem từng dạng câu hỏi và kiểm tra đáp án trước khi tạo đề.</p>
+          </div>
+        </div>
+      }
+    >
+      <DocumentsPageContent />
+    </Suspense>
+  );
+}
+
+function DocumentsPageContent() {
+  const searchParams = useSearchParams();
+  const requestedDocId = searchParams.get('id');
   const [documents, setDocuments] = useState<DocumentDTO[]>([]), [doc, setDoc] = useState<Detail | null>(null);
   const [loading, setLoading] = useState(true), [reading, setReading] = useState(false), [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
@@ -37,7 +64,7 @@ export default function DocumentsPage() {
   }
   async function refresh(preferred?: string) {
     setLoading(true); setError('');
-    try { const data = await request<{ items: DocumentDTO[] }>('/api/documents?limit=100'); setDocuments(data.items); const id = preferred ?? docRef.current?.id ?? data.items[0]?.id; if (id) await open(id); }
+    try { const data = await request<{ items: DocumentDTO[] }>('/api/documents?limit=100'); setDocuments(data.items); const id = preferred ?? docRef.current?.id ?? requestedDocId ?? data.items[0]?.id; if (id) await open(id); }
     catch (err) { setError((err as Error).message); } finally { setLoading(false); }
   }
   async function removeDoc(id: string, title: string, event?: React.MouseEvent) {
@@ -62,7 +89,11 @@ export default function DocumentsPage() {
     } catch (err) { setError((err as Error).message); }
     finally { setDeletingId(null); }
   }
-  useEffect(() => { void refresh(); return () => detailAbort.current?.abort(); }, []);
+  useEffect(() => {
+    void refresh(requestedDocId ?? undefined);
+    return () => detailAbort.current?.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [requestedDocId]);
   useEffect(() => {
     if (!dirty) return;
     const guard = (event: BeforeUnloadEvent) => { event.preventDefault(); event.returnValue = ''; };
@@ -70,30 +101,52 @@ export default function DocumentsPage() {
   }, [dirty]);
   async function save() {
     if (!doc) return; setSaving(true); setError('');
-    try { await request(`/api/documents/${doc.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rawText, revision: doc.revision }) }); await open(doc.id); setNotice('Đã lưu và phân loại lại câu hỏi từ văn bản mới.'); }
-    catch (err) { setError((err as Error).message); } finally { setSaving(false); }
+    try {
+      await request(`/api/documents/${doc.id}`, { method: 'PATCH', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ rawText, revision: doc.revision }) });
+      await open(doc.id);
+      const msg = 'Đã lưu và phân loại lại câu hỏi từ văn bản mới.';
+      setNotice(msg);
+      toast('Đã lưu tài liệu thành công.', 'success');
+    }
+    catch (err) {
+      const msg = (err as Error).message;
+      setError(msg);
+      toast(msg, 'danger');
+    } finally { setSaving(false); }
   }
   async function importPasted() {
     if (!doc || dirty) return; setReading(true); setError('');
     try {
       const text = await navigator.clipboard.readText();
-      if (!text.trim()) { setNotice('Clipboard trống — hãy copy đề kiểu Azota rồi bấm lại.'); return; }
+      if (!text.trim()) { setNotice('Clipboard trống — hãy copy đề kiểu Azota rồi bấm lại.'); toast('Clipboard đang trống.', 'info'); return; }
       const seed = text.normalize('NFC').replace(/\r\n?/g, '\n').trim();
       const tail = seed.split('\n').map((line) => (/^(?:Câu\s+\d+|[A-Da-d][.)]|\[lb:[^\]]+\])/u.test(line.trim()) ? line : null)).filter(Boolean).length;
       const merged = tail >= 3 ? `${rawText.trim()}\n\n${seed}`.trim() : seed;
       setRawText(merged);
       setNotice(`Đã dán nhanh ${seed.length} ký tự kiểu Azota vào Văn bản — bấm “Lưu & phân loại lại”.`);
+      toast(`Đã dán ${seed.length} ký tự vào tab Văn bản.`, 'success');
       setActive('text');
-    } catch { setNotice('Không đọc được clipboard — hãy paste thủ công vào tab Văn bản.'); }
+    } catch { setNotice('Không đọc được clipboard — hãy paste thủ công vào tab Văn bản.'); toast('Không đọc được clipboard — hãy paste thủ công.', 'danger'); }
     finally { setReading(false); }
   }
   async function reprocess(vision: boolean, engine: 'native' | 'docling' = 'native') {
     if (!doc || dirty) return; setReading(true); setError(''); setNotice(vision ? 'Đang đọc nâng cao/OCR bằng Flash High…' : 'Đang đọc lại cấu trúc file gốc…');
     try {
       const result = await request<{ applied: boolean; candidateText?: string; warnings: string[] }>(`/api/documents/${doc.id}/reprocess`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ vision, engine }) });
-      if (result.applied) { await refresh(doc.id); setNotice(['Đã đọc lại và phân loại lại tài liệu.', ...result.warnings].join(' ')); }
-      else { if (result.candidateText) { setRawText(result.candidateText); setActive('text'); } setNotice(result.warnings.join(' ')); }
-    } catch (err) { setError((err as Error).message); } finally { setReading(false); }
+      if (result.applied) {
+        await refresh(doc.id);
+        setNotice(['Đã đọc lại và phân loại lại tài liệu.', ...result.warnings].join(' '));
+        toast('Đã đọc lại và phân loại lại tài liệu.', 'success');
+      } else {
+        if (result.candidateText) { setRawText(result.candidateText); setActive('text'); }
+        setNotice(result.warnings.join(' '));
+        toast('Đã tạo văn bản gợi ý — hãy đối chiếu rồi lưu.', 'info');
+      }
+    } catch (err) {
+      const msg = (err as Error).message;
+      setError(msg);
+      toast(msg, 'danger');
+    } finally { setReading(false); }
   }
   const analysis = doc?.analysis;
   const normalizedSearch = deferredSearch.toLocaleLowerCase('vi');
@@ -145,14 +198,31 @@ export default function DocumentsPage() {
           </details>
         );
       })()}
+      <div className="documents-toolbar" role="toolbar" aria-label="Công cụ xử lý tài liệu">
+        <span className="t-label">XỬ LÝ LẠI</span>
+        <button type="button" className="documents-toolbtn primary" disabled={reading || saving || dirty} onClick={() => void reprocess(false, 'native')}>
+          Đọc lại cấu trúc
+        </button>
+        <button type="button" className="documents-toolbtn" disabled={reading || saving || dirty} onClick={() => void reprocess(true, 'native')}>
+          Đọc nâng cao / OCR
+        </button>
+        {doc.tools?.layoutReader && (
+          <button type="button" className="documents-toolbtn" disabled={reading || saving || dirty} onClick={() => void reprocess(false, 'docling')}>
+            Đọc bố cục (Docling)
+          </button>
+        )}
+        <button type="button" className="documents-toolbtn" disabled={reading || saving || dirty} onClick={() => void importPasted()}>
+          Dán nhanh clipboard
+        </button>
+      </div>
       <p className="documents-tools"><a href={`/api/documents/${doc.id}/export?format=json`}>Xuất cấu trúc JSON</a><a href={`/api/documents/${doc.id}/export?format=exam-pro`}>Exam-Parser-Pro JSON</a><a href={`/api/documents/${doc.id}/export?format=csv`}>CSV câu hỏi</a><a href={`/api/documents/${doc.id}/export?format=md`}>Văn bản Markdown</a></p>
       <LucianDocumentTabs active={active} onChange={setActive}>
         {active === 'questions' && <><div className="documents-filter"><label>Tìm câu hỏi<input value={search} onChange={event => setSearch(event.target.value)} placeholder="Tìm theo nội dung…"/></label><label>Dạng câu<select aria-label="Dạng câu" value={filter} onChange={event => setFilter(event.target.value)}><option value="all">Tất cả ({analysis?.total ?? 0})</option>{Object.entries(typeLabels).map(([type, title]) => <option key={type} value={type}>{title} ({analysis?.counts[type as QuestionType] ?? 0})</option>)}<option value="unsupported">Cần duyệt dạng ({analysis?.unsupported.length ?? 0})</option></select></label></div>
-          {filter !== 'unsupported' && questions.filter(q => visibleKeys.has(q.key)).map(q => <article className="u039-row documents-question" key={q.key}><div className="documents-question-meta"><span className="documents-qpill">{typeLabels[q.type]}</span><span>Trang {q.pageNumber} · Câu gốc {q.number}</span></div><h3>{q.stem}</h3>{q.options.map((option, i) => <div key={i} className={`documents-option${q.documentAnswer?.indices.includes(i) ? ' correct' : ''}`}>{q.type !== 'boolean' && <b>{String.fromCharCode(65 + i)}. </b>}{option}{q.documentAnswer?.indices.includes(i) && <strong> ✓ Đáp án gốc</strong>}</div>)}{q.documentAnswer?.acceptedAnswers.length ? <p><b>Đáp án gốc: </b>{q.documentAnswer.acceptedAnswers.join(' / ')}</p> : null}{!q.documentAnswer && <p className="documents-hint">Tài liệu chưa chỉ rõ đáp án. Khi tạo đề, câu trả lời của AI sẽ được đánh dấu cần duyệt.</p>}{q.warnings?.map(warning => <div className="documents-warning" key={warning}>{warning}</div>)}{q.sourceExplanation && <details><summary>Lời giải / ghi chú trong tài liệu</summary><p className="documents-preserve">{q.sourceExplanation}</p></details>}</article>)}
-          {(filter === 'all' || filter === 'unsupported') && unsupported.filter(q => visibleKeys.has(q.key)).map(q => <article className="u039-row documents-question" key={q.key}><b>Cần duyệt dạng · Trang {q.pageNumber}</b><h3>{q.stem}</h3><p>{q.reason}</p>{q.documentAnswer?.acceptedAnswers.length ? <details><summary>Đáp án / bài làm mẫu trong tài liệu</summary><p className="documents-preserve">{q.documentAnswer.acceptedAnswers.join('\n')}</p></details> : null}{q.sourceExplanation && <details><summary>Lời giải / ghi chú trong tài liệu</summary><p className="documents-preserve">{q.sourceExplanation}</p></details>}</article>)}
+          {filter !== 'unsupported' && questions.filter(q => visibleKeys.has(q.key)).map(q => <article className="u039-row documents-question" key={q.key}><div className="documents-question-meta"><span className="documents-qpill">{typeLabels[q.type]}</span><span>Trang {q.pageNumber} · Câu gốc {q.number}</span></div><h3><MathText text={q.stem} inline /></h3>{q.options.map((option, i) => <div key={i} className={`documents-option${q.documentAnswer?.indices.includes(i) ? ' correct' : ''}`}>{q.type !== 'boolean' && <b>{String.fromCharCode(65 + i)}. </b>}<MathText text={option} inline />{q.documentAnswer?.indices.includes(i) && <strong> ✓ Đáp án gốc</strong>}</div>)}{q.documentAnswer?.acceptedAnswers.length ? <p><b>Đáp án gốc: </b><MathText text={q.documentAnswer.acceptedAnswers.join(' / ')} inline /></p> : null}{!q.documentAnswer && <p className="documents-hint">Tài liệu chưa chỉ rõ đáp án. Khi tạo đề, câu trả lời của AI sẽ được đánh dấu cần duyệt.</p>}{q.warnings?.map(warning => <div className="documents-warning" key={warning}>{warning}</div>)}{q.sourceExplanation && <details><summary>Lời giải / ghi chú trong tài liệu</summary><div className="documents-preserve"><MathText text={q.sourceExplanation} /></div></details>}</article>)}
+          {(filter === 'all' || filter === 'unsupported') && unsupported.filter(q => visibleKeys.has(q.key)).map(q => <article className="u039-row documents-question" key={q.key}><b>Cần duyệt dạng · Trang {q.pageNumber}</b><h3><MathText text={q.stem} inline /></h3><p>{q.reason}</p>{q.documentAnswer?.acceptedAnswers.length ? <details><summary>Đáp án / bài làm mẫu trong tài liệu</summary><div className="documents-preserve"><MathText text={q.documentAnswer.acceptedAnswers.join('\n')} /></div></details> : null}{q.sourceExplanation && <details><summary>Lời giải / ghi chú trong tài liệu</summary><div className="documents-preserve"><MathText text={q.sourceExplanation} /></div></details>}</article>)}
           {filter !== 'unsupported' && !questions.length && <div className="documents-empty">Chưa có câu phù hợp. Xem văn bản hoặc bản gốc để kiểm tra bố cục; bạn vẫn có thể dùng AI tạo câu mới từ kiến thức đã đọc.</div>}
         </>}
-        {active === 'text' && <div className="u039-row documents-text"><div className="documents-text-top"><label htmlFor="document-text">Văn bản theo thứ tự trang</label><button disabled={!dirty || reading || saving} onClick={() => void save()}>{saving ? 'Đang lưu…' : 'Lưu & phân loại lại'}</button></div><textarea id="document-text" value={rawText} onChange={event => setRawText(event.target.value)} spellCheck={false}/><p className="documents-hint">Giữ tiêu đề PHẦN I/II/III, số Câu, nhãn A/B/C/D và dấu đáp án. Không thêm đáp án nếu bản gốc chưa ghi.</p></div>}
+        {active === 'text' && <div className="u039-row documents-text"><div className="documents-text-top"><label htmlFor="document-text">Văn bản theo thứ tự trang</label><button type="button" disabled={!dirty || reading || saving} onClick={() => void save()}>{saving ? 'Đang lưu…' : 'Lưu & phân loại lại'}</button></div><textarea id="document-text" value={rawText} onChange={event => setRawText(event.target.value)} spellCheck={false}/><p className="documents-hint">Giữ tiêu đề PHẦN I/II/III, số Câu, nhãn A/B/C/D và dấu đáp án. Không thêm đáp án nếu bản gốc chưa ghi.</p></div>}
         {active === 'original' && (() => {
           const isWord = doc.fileType.includes('word') || doc.fileType.includes('officedocument') || doc.title.toLowerCase().endsWith('.docx') || doc.title.toLowerCase().endsWith('.doc');
           const isPdf = doc.fileType === 'application/pdf' || doc.title.toLowerCase().endsWith('.pdf');

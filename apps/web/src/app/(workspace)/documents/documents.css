@@ -179,3 +179,22 @@
 .documents-studio .documents-reader[aria-busy=true]::before{content:"";position:absolute;left:24px;right:24px;top:0;height:2px;border-radius:2px;background:linear-gradient(90deg,transparent,var(--ux-accent),transparent);background-size:50% 100%;background-repeat:no-repeat;animation:documents-busy 1.1s var(--ux-ease-inout) infinite}
 @keyframes documents-busy{from{background-position:-50% 0}to{background-position:150% 0}}
 @media(prefers-reduced-motion:reduce){.documents-studio .documents-reader[aria-busy=true]::before{animation:none;background:var(--ux-accent);opacity:.5}.documents-studio .documents-file-ic,.documents-studio .documents-stat{transition:none}}
+@media(max-width:768px),(pointer:coarse){
+  .documents-studio .documents-search input,
+  .documents-studio .documents-filter input,
+  .documents-studio .documents-filter select,
+  .documents-studio textarea{font-size:16px}
+  .documents-studio .documents-zoom-btn,
+  .documents-studio .documents-toolbtn,
+  .documents-studio .documents-primary,
+  .documents-studio .documents-delete-btn,
+  .documents-studio .documents-file,
+  .documents-studio .documents-tools button,
+  .documents-studio .documents-tools a,
+  .documents-studio .documents-text-top button,
+  .documents-studio .documents-download-btn{min-height:44px}
+  .documents-studio .documents-zoom-btn,
+  .documents-studio .documents-file-del-btn{min-width:44px;min-height:44px}
+  .documents-studio .document-reader-tabs .u039-tab,
+  .documents-studio details summary{min-height:44px;display:flex;align-items:center}
+}

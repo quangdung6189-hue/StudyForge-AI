@@ -6,7 +6,25 @@ import { assertCitations } from '@studyforge/core';
 import { DalError, toQuestionDTO } from './data-access';
 
 export const QuizSaveSchema = QuizCreateSchema.extend({ durationMinutes: z.number().int().min(1).max(1440).default(30), requestId: z.string().uuid().optional() });
-const fingerprint = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+function canonicalize(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(canonicalize);
+  if (value && typeof value === 'object') {
+    const record = value as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const key of Object.keys(record).sort()) {
+      const v = record[key];
+      if (v === undefined || v === null) continue;
+      if ((key === 'tags' || key === 'pairs') && Array.isArray(v) && v.length === 0) continue;
+      if ((key === 'rubric' || key === 'audioAssetId') && v === '') continue;
+      out[key] = canonicalize(v);
+    }
+    return out;
+  }
+  return value;
+}
+
+const fingerprint = (value: unknown) => createHash('sha256').update(JSON.stringify(canonicalize(value))).digest('hex');
 
 /** Retry only a matching operation ID: a lost HTTP response cannot create a second bank. */
 async function existingSave(ownerId: string, input: z.infer<typeof QuizSaveSchema>) {

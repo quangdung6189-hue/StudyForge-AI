@@ -58,24 +58,63 @@ export class AIGateway {
     normalize?: (value: unknown) => unknown;
     signal?: AbortSignal; timeoutMs?: number; images?: string[];
   }): Promise<z.infer<T>> {
-    let response: Response;
     const jsonSchema = z.toJSONSchema(input.schema, { unrepresentable: 'any' });
-    try {
-      response = await fetch(`${this.config.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
-        method: 'POST', redirect: 'error', cache: 'no-store', signal: input.signal ? AbortSignal.any([input.signal, AbortSignal.timeout(input.timeoutMs ?? this.config.timeoutMs ?? 120000)]) : AbortSignal.timeout(input.timeoutMs ?? this.config.timeoutMs ?? 120000),
-        headers: { Authorization: `Bearer ${this.config.apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          model: input.purpose === 'review' ? this.config.reviewModel : this.config.generateModel,
-          stream: false,
-          // Keep the schema visible to routers whose provider adapter drops response_format.
-          messages: [{ role: 'system', content: `${input.system}\n\nReturn only JSON matching this schema, with every required field (including empty arrays):\n${JSON.stringify(jsonSchema)}` }, { role: 'user', content: input.images?.length ? [{ type: 'text', text: input.prompt }, ...input.images.map(url => ({ type: 'image_url', image_url: { url } }))] : input.prompt }],
-          response_format: { type: 'json_schema', json_schema: { name: input.name, strict: true, schema: jsonSchema } },
-        }),
-      });
-    } catch (error) {
-      throw new AIGatewayError((error as Error).name === 'TimeoutError' ? 'TIMEOUT' : 'UPSTREAM', 'AI gateway request failed');
+    const totalTimeoutMs = input.timeoutMs ?? this.config.timeoutMs ?? 120000;
+    const deadline = Date.now() + totalTimeoutMs;
+    const maxAttempts = 3;
+    const requestBody = JSON.stringify({
+      model: input.purpose === 'review' ? this.config.reviewModel : this.config.generateModel,
+      stream: false,
+      // Keep the schema visible to routers whose provider adapter drops response_format.
+      messages: [{ role: 'system', content: `${input.system}\n\nReturn only JSON matching this schema, with every required field (including empty arrays):\n${JSON.stringify(jsonSchema)}` }, { role: 'user', content: input.images?.length ? [{ type: 'text', text: input.prompt }, ...input.images.map(url => ({ type: 'image_url', image_url: { url } }))] : input.prompt }],
+      response_format: { type: 'json_schema', json_schema: { name: input.name, strict: true, schema: jsonSchema } },
+    });
+
+    let response!: Response;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      if (input.signal?.aborted) {
+        const reason = input.signal.reason as Error | undefined;
+        throw new AIGatewayError(reason?.name === 'TimeoutError' ? 'TIMEOUT' : 'UPSTREAM', 'AI gateway request failed');
+      }
+      const remainingMs = deadline - Date.now();
+      if (remainingMs <= 0) throw new AIGatewayError('TIMEOUT', 'AI gateway request failed');
+
+      const attemptTimeout = AbortSignal.timeout(remainingMs);
+      const signal = input.signal ? AbortSignal.any([input.signal, attemptTimeout]) : attemptTimeout;
+
+      try {
+        response = await fetch(`${this.config.baseUrl.replace(/\/+$/, '')}/chat/completions`, {
+          method: 'POST', redirect: 'error', cache: 'no-store', signal,
+          headers: { Authorization: `Bearer ${this.config.apiKey}`, 'Content-Type': 'application/json' },
+          body: requestBody,
+        });
+      } catch (error) {
+        throw new AIGatewayError(attemptTimeout.aborted || (error as Error).name === 'TimeoutError' ? 'TIMEOUT' : 'UPSTREAM', 'AI gateway request failed');
+      }
+
+      if (response.ok) break;
+
+      const retryable = response.status === 429 || response.status === 502 || response.status === 503;
+      if (!retryable || attempt === maxAttempts) {
+        throw new AIGatewayError('UPSTREAM', `AI gateway returned HTTP ${response.status}`);
+      }
+
+      const retryAfterDelay = parseRetryAfterMs(response.headers.get('retry-after'));
+      const base = 250 * (2 ** (attempt - 1));
+      const backoffDelay = Math.round(base + Math.random() * base * 0.4);
+      const delayMs = retryAfterDelay !== null ? retryAfterDelay : backoffDelay;
+      const budgetLeft = deadline - Date.now();
+      if (budgetLeft <= delayMs) {
+        throw new AIGatewayError('TIMEOUT', 'AI gateway request failed');
+      }
+
+      try {
+        await sleepWithAbort(delayMs, signal);
+      } catch (error) {
+        throw new AIGatewayError(attemptTimeout.aborted || (error as Error).name === 'TimeoutError' ? 'TIMEOUT' : 'UPSTREAM', 'AI gateway request failed');
+      }
     }
-    if (!response.ok) throw new AIGatewayError('UPSTREAM', `AI gateway returned HTTP ${response.status}`);
+
     // Do not include raw model output or API credentials in errors/logs.
     try {
       if (Number(response.headers.get('content-length') ?? 0) > 4_000_000) throw new Error('Response too large');
@@ -89,6 +128,39 @@ export class AIGateway {
       return input.schema.parse(input.normalize ? input.normalize(output) : output);
     } catch (error) { throw new AIGatewayError((error as Error).name === 'TimeoutError' ? 'TIMEOUT' : 'INVALID_OUTPUT', 'AI returned an invalid structured response'); }
   }
+}
+
+function parseRetryAfterMs(raw: string | null): number | null {
+  if (!raw) return null;
+  const trimmed = raw.trim();
+  if (/^\d+(?:\.\d+)?$/.test(trimmed)) {
+    const ms = Math.round(Number(trimmed) * 1000);
+    return Number.isFinite(ms) ? Math.min(5000, Math.max(50, ms)) : null;
+  }
+  const timestamp = Date.parse(trimmed);
+  if (Number.isFinite(timestamp)) {
+    const ms = timestamp - Date.now();
+    return Math.min(5000, Math.max(50, ms));
+  }
+  return null;
+}
+
+function sleepWithAbort(delayMs: number, signal: AbortSignal): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    if (signal.aborted) {
+      reject(signal.reason ?? new Error('Aborted'));
+      return;
+    }
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(signal.reason ?? new Error('Aborted'));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, delayMs);
+    signal.addEventListener('abort', onAbort, { once: true });
+  });
 }
 import { config } from 'dotenv';
 import path from 'node:path';

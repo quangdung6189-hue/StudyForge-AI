@@ -220,3 +220,20 @@
 .quiz-studio .studio-source button small{font-size:12px;line-height:1.5;color:var(--ux-ink-3)}
 .quiz-studio .studio-source button[aria-checked=true]{border-color:var(--ux-accent);background:var(--ux-accent-soft);box-shadow:0 0 0 1px var(--ux-accent),0 10px 24px -14px var(--ux-brand-glow)}
 @media(max-width:640px){.quiz-studio .studio-source{grid-template-columns:1fr}}
+@media(max-width:768px),(pointer:coarse){
+  .quiz-studio .studio-input,
+  .quiz-studio textarea.studio-input,
+  .quiz-studio select,
+  .quiz-studio input:not([type=checkbox]):not([type=radio]):not([type=file]),
+  .quiz-studio textarea{font-size:16px}
+  .quiz-studio .u042-next,
+  .quiz-studio .studio-bulk-review,
+  .quiz-studio .studio-filters button,
+  .quiz-studio .studio-share button,
+  .quiz-studio .studio-back,
+  .quiz-studio .u042-action-btn,
+  .quiz-studio .studio-source button{min-height:44px}
+  .quiz-studio .u042-st{width:auto;min-width:44px}
+  .quiz-studio .u042-dot{width:44px;height:44px;min-width:44px;min-height:44px}
+  .quiz-studio .u042-line{top:22px;left:22px;right:22px}
+}

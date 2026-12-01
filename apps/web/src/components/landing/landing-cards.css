@@ -17,9 +17,9 @@
 
 .sf-eyebrow {
   display: inline-block;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 800;
-  letter-spacing: 0.11em;
+  letter-spacing: 0.1em;
   text-transform: uppercase;
   color: var(--ux-accent-text);
   margin-bottom: 8px;
@@ -81,9 +81,9 @@
 
 .u214-kicker {
   display: inline-block;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 750;
-  letter-spacing: 0.06em;
+  letter-spacing: 0.05em;
   text-transform: uppercase;
   color: var(--ux-ink-3);
   margin-bottom: 8px;
@@ -166,7 +166,7 @@
   padding: 0 10px;
   border-radius: 999px;
   font-style: normal;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 750;
   border: 2px solid var(--ux-surface);
   background: var(--ux-surface-2);
@@ -209,7 +209,7 @@
   background: var(--ux-surface);
   border: 1px solid var(--ux-line-2);
   color: var(--ux-accent-text);
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 800;
 }
 
@@ -267,8 +267,8 @@
 
 .u214-rs-pg {
   flex: none;
-  width: 42px;
-  font-size: 11px;
+  width: 44px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--ux-ink-3);
   font-variant-numeric: tabular-nums;
@@ -342,7 +342,7 @@
 }
 
 .u214-br-col span {
-  font-size: 10.5px;
+  font-size: 12px;
   font-weight: 700;
   color: var(--ux-ink-3);
   font-variant-numeric: tabular-nums;
@@ -469,7 +469,7 @@
   border-radius: 7px;
   background: var(--ux-surface-2);
   border: 1px solid var(--ux-line-2);
-  font-size: 11.5px;
+  font-size: 12px;
   font-weight: 750;
   color: var(--ux-ink);
 }
@@ -582,6 +582,11 @@
   font-weight: 600;
   color: var(--ux-ink-2);
   text-decoration: none;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 6px;
+  touch-action: manipulation;
 }
 
 .sf-footer-links a:hover {
@@ -668,4 +673,10 @@
   -webkit-background-clip: text;
   background-clip: text;
   color: transparent;
+}
+@media (forced-colors: active) {
+  .sf-workflow-num {
+    color: CanvasText;
+    background: none;
+  }
 }

@@ -306,9 +306,6 @@
 }
 
 @supports not (scrollbar-color: auto) {
-  .u215-ms {
-    scrollbar-width: auto;
-  }
   ::-webkit-scrollbar {
     width: 10px;
     height: 10px;
@@ -351,6 +348,7 @@ body {
   text-rendering: optimizeLegibility;
   line-height: 1.55;
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .ux, .ux *, .ux *::before, .ux *::after {
@@ -464,14 +462,13 @@ body {
   flex-shrink: 0;
 }
 
-/* Route title and icon swap in place: fade + 2px blur + a short rise (transition.swap feel) */
+/* Route title and icon swap in place: fade + a short rise (transition.swap feel) */
 .sf-title-swap {
   animation: sf-title-in 0.36s var(--ux-ease-out) backwards;
 }
 @keyframes sf-title-in {
   from {
     opacity: 0;
-    filter: blur(2px);
     transform: translate3d(0, 5px, 0);
   }
 }
@@ -492,7 +489,7 @@ body {
 }
 
 .app-header-kicker {
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 700;
   letter-spacing: .04em;
   color: var(--ux-ink-3);
@@ -564,14 +561,15 @@ body {
 
 .app-header-logout {
   display: none;
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   border-radius: 10px;
   border: 1px solid var(--ux-line-2);
   background: var(--ux-surface-2);
   color: var(--ux-ink-2);
   place-items: center;
   cursor: pointer;
+  touch-action: manipulation;
   transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease, transform 0.4s var(--ux-spring-press);
 }
 .app-header-logout:active {
@@ -600,6 +598,7 @@ body {
     flex-direction: column;
     height: auto;
     min-height: 100vh;
+    min-height: 100dvh;
     max-height: none;
     overflow: visible;
   }
@@ -612,9 +611,10 @@ body {
     position: sticky;
     top: 0;
     z-index: 20;
-    height: 58px;
-    flex-basis: 58px;
-    padding: 0 16px;
+    min-height: calc(58px + env(safe-area-inset-top));
+    height: auto;
+    flex-basis: auto;
+    padding: env(safe-area-inset-top) max(16px, env(safe-area-inset-right)) 0 max(16px, env(safe-area-inset-left));
   }
   .app-header-mark,
   .app-header-kicker,
@@ -675,7 +675,7 @@ body {
   gap: 4px;
   color: var(--ux-accent-text);
   font-weight: 650;
-  font-size: 11px;
+  font-size: 12px;
   padding: 2px 7px;
   background: var(--ux-accent-soft);
   border: 1px solid color-mix(in srgb, var(--ux-accent) 24%, transparent);

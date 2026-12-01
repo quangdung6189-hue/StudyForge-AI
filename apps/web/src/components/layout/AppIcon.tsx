@@ -17,7 +17,9 @@ export type AppIconName =
   | 'close'
   | 'bank'
   | 'classes'
-  | 'progress';
+  | 'progress'
+  | 'settings'
+  | 'more';
 
 interface AppIconProps extends SVGProps<SVGSVGElement> {
   name: AppIconName;
@@ -166,6 +168,27 @@ export function AppIcon({ name, active, className = '', ...props }: AppIconProps
           <path className="icon-part icon-a" d="M3.5 20.5h17" />
           <path className="icon-part icon-b" d="m4.5 15.5 4.5-4.5 3.5 3 6.5-7" />
           <path className="icon-part icon-c" d="M15.5 7h3.5v3.5" />
+        </>
+      )}
+
+      {name === 'settings' && (
+        <>
+          {/* Settings: bánh răng cài đặt */}
+          <circle className="icon-part icon-a" cx="12" cy="12" r="3" />
+          <path
+            className="icon-part icon-b"
+            d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.78 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"
+          />
+        </>
+      )}
+
+      {name === 'more' && (
+        <>
+          {/* More: lưới mở rộng */}
+          <rect className="icon-part icon-a" x="4" y="4" width="6.5" height="6.5" rx="1.6" />
+          <rect className="icon-part icon-b" x="13.5" y="4" width="6.5" height="6.5" rx="1.6" />
+          <rect className="icon-part icon-c" x="4" y="13.5" width="6.5" height="6.5" rx="1.6" />
+          <rect className="icon-part icon-d" x="13.5" y="13.5" width="6.5" height="6.5" rx="1.6" />
         </>
       )}
     </svg>

@@ -1,5 +1,8 @@
 .sf-chart { position: relative; width: 100%; overflow: visible; }
-.sf-chart svg { display: block; overflow: visible; font-family: inherit; }
+.sf-chart svg { display: block; width: 100%; height: auto; max-width: 100%; overflow: visible; font-family: inherit; }
+.sf-chart [tabindex="0"] { cursor: pointer; outline: none; }
+.sf-chart [tabindex="0"]:focus-visible .sf-chart-dot,
+.sf-chart [tabindex="0"]:focus-visible .sf-chart-bar { stroke: var(--ux-accent); stroke-width: 2.5; }
 .sf-chart-grid { stroke: var(--ux-line); stroke-width: 1; shape-rendering: crispEdges; }
 .sf-chart-cross { stroke: var(--ux-line-2); stroke-width: 1; }
 .sf-chart-axis { fill: var(--ux-ink-3); font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums; }

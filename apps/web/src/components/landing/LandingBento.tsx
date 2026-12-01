@@ -2,7 +2,7 @@
 
 // Lucian UX/UI Prompt #214 · MIT License (c) 2026 Seokwoooo · https://lucianlabs.dev/uxui-prompt/#214
 // Ported: Living bento feature grid → StudyForge responsive Editorial Swiss bento showcase
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 
 const BLOOM_BARS = [
   { label: 'NB', h: 0.48 },
@@ -16,66 +16,86 @@ const BLOOM_BARS = [
 const FORMATS = ['PDF', 'DOCX', 'TXT', 'OCR', 'KaTeX', 'OMML', 'PNG', 'JSON'];
 
 export function LandingBento() {
-  const [activeTile, setActiveTile] = useState<string | null>(null);
+  const [pinnedTile, setPinnedTile] = useState<string | null>(null);
+  const [hoveredTile, setHoveredTile] = useState<string | null>(null);
+  const [focusedTile, setFocusedTile] = useState<string | null>(null);
   const [typedFormula, setTypedFormula] = useState('H₂SO₄ + 2NaOH → Na₂SO₄ + 2H₂O');
   const [typedQuery, setTypedQuery] = useState('Định luật bảo toàn');
-  const timersRef = useRef<Record<string, ReturnType<typeof setTimeout>>>({});
+  const activeTile = hoveredTile ?? pinnedTile ?? focusedTile;
 
   useEffect(() => {
-    const timers = timersRef.current;
-    return () => {
-      Object.values(timers).forEach(clearTimeout);
-    };
-  }, []);
-
-  const typeText = (
-    setter: React.Dispatch<React.SetStateAction<string>>,
-    fullText: string,
-    key: string
-  ) => {
-    clearTimeout(timersRef.current[key]);
+    if (activeTile !== 'a' && activeTile !== 'b') return;
+    const setter = activeTile === 'a' ? setTypedFormula : setTypedQuery;
+    const fullText =
+      activeTile === 'a'
+        ? 'x = A cos(ωt + φ) · H₂SO₄ + 2NaOH → Na₂SO₄ + 2H₂O'
+        : 'Định luật bảo toàn cơ năng · Tr. 4';
     const reduced =
       typeof window !== 'undefined' &&
       window.matchMedia('(prefers-reduced-motion: reduce)').matches;
     if (reduced) {
-      setter(fullText);
-      return;
+      const immediate = setTimeout(() => setter(fullText), 0);
+      return () => clearTimeout(immediate);
     }
     const chars = Array.from(fullText);
     let idx = 0;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const step = () => {
       idx += 1;
       setter(chars.slice(0, idx).join(''));
       if (idx < chars.length) {
-        timersRef.current[key] = setTimeout(step, 34);
+        timer = setTimeout(step, 34);
       }
     };
-    step();
-  };
+    timer = setTimeout(step, 0);
+    return () => {
+      if (timer) clearTimeout(timer);
+    };
+  }, [activeTile]);
 
-  const activate = (id: string) => {
-    setActiveTile(id);
-    if (id === 'a') {
-      typeText(setTypedFormula, 'x = A cos(ωt + φ) · H₂SO₄ + 2NaOH → Na₂SO₄ + 2H₂O', 'a');
-    } else if (id === 'b') {
-      typeText(setTypedQuery, 'Định luật bảo toàn cơ năng · Tr. 4', 'b');
+  const togglePin = (id: string) => {
+    if (pinnedTile === id) {
+      setPinnedTile(null);
+      setHoveredTile((prev) => (prev === id ? null : prev));
+      setFocusedTile((prev) => (prev === id ? null : prev));
+    } else {
+      setPinnedTile(id);
     }
   };
 
-  const deactivate = (id: string) => {
-    setActiveTile((prev) => (prev === id ? null : prev));
-  };
+  const tileHandlers = (id: string) => ({
+    tabIndex: 0,
+    onClick: () => togglePin(id),
+    onKeyDown: (e: React.KeyboardEvent<HTMLElement>) => {
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        togglePin(id);
+      }
+    },
+    onPointerEnter: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.pointerType !== 'mouse') return;
+      setHoveredTile(id);
+    },
+    onPointerLeave: (e: React.PointerEvent<HTMLElement>) => {
+      if (e.pointerType !== 'mouse') return;
+      setHoveredTile((prev) => (prev === id ? null : prev));
+    },
+    onFocus: (e: React.FocusEvent<HTMLElement>) => {
+      if (e.currentTarget.matches(':focus-visible')) {
+        setFocusedTile(id);
+      }
+    },
+    onBlur: () => {
+      setFocusedTile((prev) => (prev === id ? null : prev));
+    },
+  });
 
   return (
     <div className="ux sf-bento-grid" aria-label="Lưới tính năng trực quan StudyForge AI">
       {/* Tile A: STEM Authoring & Live Formula Typing */}
       <article
         className={`sf-spot u214-tile u214-a${activeTile === 'a' ? ' is-on' : ''}`}
-        tabIndex={0}
-        onMouseEnter={() => activate('a')}
-        onMouseLeave={() => deactivate('a')}
-        onFocus={() => activate('a')}
-        onBlur={() => deactivate('a')}
+        {...tileHandlers('a')}
       >
         <div className="u214-top">
           <div>
@@ -101,11 +121,7 @@ export function LandingBento() {
       {/* Tile B: Citation & Provenance Search */}
       <article
         className={`sf-spot u214-tile u214-b${activeTile === 'b' ? ' is-on' : ''}`}
-        tabIndex={0}
-        onMouseEnter={() => activate('b')}
-        onMouseLeave={() => deactivate('b')}
-        onFocus={() => activate('b')}
-        onBlur={() => deactivate('b')}
+        {...tileHandlers('b')}
       >
         <span className="u214-kicker">02 · Đối chiếu nguồn gốc</span>
         <h3>Trích dẫn từng đoạn văn bản gốc</h3>
@@ -142,11 +158,7 @@ export function LandingBento() {
       {/* Tile C: Bloom Difficulty Matrix */}
       <article
         className={`sf-spot u214-tile u214-c${activeTile === 'c' ? ' is-on' : ''}`}
-        tabIndex={0}
-        onMouseEnter={() => activate('c')}
-        onMouseLeave={() => deactivate('c')}
-        onFocus={() => activate('c')}
-        onBlur={() => deactivate('c')}
+        {...tileHandlers('c')}
       >
         <span className="u214-kicker">03 · Ma trận Bloom</span>
         <h3>4 nhóm câu hỏi GDPT</h3>
@@ -173,11 +185,7 @@ export function LandingBento() {
       {/* Tile D: Exam Room Confidentiality */}
       <article
         className={`sf-spot u214-tile u214-d${activeTile === 'd' ? ' is-on' : ''}`}
-        tabIndex={0}
-        onMouseEnter={() => activate('d')}
-        onMouseLeave={() => deactivate('d')}
-        onFocus={() => activate('d')}
-        onBlur={() => deactivate('d')}
+        {...tileHandlers('d')}
       >
         <span className="u214-kicker">04 · Bảo mật khảo thí</span>
         <h3>Khóa đáp án trên máy chủ</h3>
@@ -209,11 +217,7 @@ export function LandingBento() {
       {/* Tile E: Multi-Format Input Strip */}
       <article
         className={`sf-spot u214-tile u214-e${activeTile === 'e' ? ' is-on' : ''}`}
-        tabIndex={0}
-        onMouseEnter={() => activate('e')}
-        onMouseLeave={() => deactivate('e')}
-        onFocus={() => activate('e')}
-        onBlur={() => deactivate('e')}
+        {...tileHandlers('e')}
       >
         <div className="u214-e-copy">
           <span className="u214-kicker">05 · Đa định dạng đầu vào</span>

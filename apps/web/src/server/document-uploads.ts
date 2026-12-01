@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { db, transaction } from '@studyforge/db';
 import { z } from 'zod';
 import { DOCUMENT_MAX_BYTES, DOCUMENT_PART_BYTES, documentFileType } from '@/lib/upload-client';
+import { validateDocumentMagicBytes } from '@/lib/file-signatures';
 import { extractDocumentContent } from './document-extractor';
 import { analyzeDocument } from './question-sections';
 import { UploadError } from './upload-errors';
@@ -76,6 +77,8 @@ export async function completeDocumentUpload(ownerId: string, id: string, signal
     const parts = await db.documentUploadPart.findMany({ where: { uploadId: id }, orderBy: { position: 'asc' } });
     const bytes = Buffer.concat(parts.map(part => Buffer.from(part.content)));
     if (bytes.length !== upload.size || parts.some((part, index) => part.position !== index || createHash('sha256').update(part.content).digest('hex') !== part.checksum)) throw new UploadError('UPLOAD_INCOMPLETE', 'Dữ liệu file chưa đầy đủ hoặc checksum không khớp.', 409);
+    const sig = validateDocumentMagicBytes(bytes, upload.fileType);
+    if (!sig.valid) throw new UploadError('INVALID_FILE_TYPE', sig.message ?? 'Định dạng nội dung tệp không hợp lệ.', 400);
     const extraction = await extractDocumentContent(bytes, upload.fileType, upload.filename, { ocr: true, signal });
     const doc = await transaction(async tx => {
       const held = await tx.documentUpload.updateMany({ where: { id, ownerId, status: 'processing', updatedAt: lease }, data: { status: 'completed', documentId: id } });

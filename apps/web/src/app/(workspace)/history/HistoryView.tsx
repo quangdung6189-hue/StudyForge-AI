@@ -1,10 +1,30 @@
 'use client';
 
+import { useState } from 'react';
 import Link from 'next/link';
+import type { AttemptGradedResultDTO } from '@studyforge/contracts';
 import { CountingNumber } from '@animate-ui/react/primitives/texts/counting-number';
 import { ShareBars, TrendChart } from '@/components/charts/Charts';
+import { ExamResultReview } from '@/components/exam/ExamResultReview';
+import { useFeedback } from '@/components/ui/Feedback';
+import { Modal } from '@/components/ui/Modal';
 import { DIFFICULTY_LABELS, TYPE_LABELS, dateTime, duration, shortDate } from '@/lib/labels';
 import '../pages.css';
+
+type AttemptDetailPayload = {
+  recordId: string;
+  attemptId: string;
+  quizTitle: string;
+  shareCode: string | null;
+  allowReview: boolean;
+  score: number;
+  totalPoints: number;
+  percent: number;
+  passed: boolean;
+  submittedAt: string;
+  durationSec: number;
+  details: AttemptGradedResultDTO;
+};
 
 type Data = {
   items: { id: string; attemptId: string; quizTitle: string; shareCode: string | null; score: number; totalPoints: number; percent: number; passed: boolean; submittedAt: string; durationSec: number; pendingReview: boolean }[];
@@ -13,7 +33,24 @@ type Data = {
 };
 
 export function HistoryView({ data }: { data: Data }) {
+  const { toast } = useFeedback();
+  const [detail, setDetail] = useState<AttemptDetailPayload | null>(null);
+  const [detailLoadingId, setDetailLoadingId] = useState<string | null>(null);
   const items = data.items;
+
+  const openDetail = async (attemptId: string) => {
+    setDetailLoadingId(attemptId);
+    try {
+      const res = await fetch(`/api/history/${attemptId}`);
+      const payload = await res.json();
+      if (!res.ok) throw new Error(payload.error?.message || 'Chưa tải được chi tiết bài làm.');
+      setDetail(payload);
+    } catch (err) {
+      toast((err as Error).message, 'danger');
+    } finally {
+      setDetailLoadingId(null);
+    }
+  };
   const recent = items.slice(-30);
   const avg = items.length ? items.reduce((s, i) => s + i.percent, 0) / items.length : 0;
   const passRate = items.length ? (items.filter(i => i.passed).length / items.length) * 100 : 0;
@@ -73,7 +110,7 @@ export function HistoryView({ data }: { data: Data }) {
 
           <section className="sf-panel">
             <div className="sf-panel-head"><h2>Chi tiết từng lượt</h2><small>Mới nhất trước</small></div>
-            <div className="sf-table-wrap">
+            <div className="sf-table-wrap" tabIndex={0} role="region" aria-label="Bảng chi tiết lịch sử làm bài">
               <table className="sf-table">
                 <thead><tr><th>Đề thi</th><th>Nộp lúc</th><th className="num">Điểm</th><th className="num">%</th><th>Thời gian</th><th>Kết quả</th><th aria-label="Thao tác" /></tr></thead>
                 <tbody>
@@ -85,7 +122,22 @@ export function HistoryView({ data }: { data: Data }) {
                       <td className="num">{i.percent}%</td>
                       <td>{duration(i.durationSec)}</td>
                       <td><span className="sf-badge" data-tone={i.passed ? 'good' : 'bad'}>{i.passed ? 'Đạt' : 'Chưa đạt'}</span>{i.pendingReview && <span className="sf-badge" data-tone="warn">Chờ chấm</span>}</td>
-                      <td>{i.shareCode && <Link className="sf-link" href={`/quizzes/take?code=${i.shareCode}`}>Mở đề</Link>}</td>
+                      <td style={{ whiteSpace: 'nowrap' }}>
+                        <button
+                          type="button"
+                          className="sf-pbtn sm"
+                          disabled={detailLoadingId === i.attemptId}
+                          onClick={() => void openDetail(i.attemptId)}
+                        >
+                          {detailLoadingId === i.attemptId ? 'Đang mở…' : 'Xem chi tiết'}
+                        </button>
+                        {i.shareCode && (
+                          <>
+                            {' '}
+                            <Link className="sf-link" href={`/quizzes/take?code=${i.shareCode}`}>Mở đề</Link>
+                          </>
+                        )}
+                      </td>
                     </tr>
                   ))}
                 </tbody>
@@ -94,6 +146,30 @@ export function HistoryView({ data }: { data: Data }) {
           </section>
         </>
       )}
+
+      <Modal
+        open={Boolean(detail)}
+        onClose={() => setDetail(null)}
+        title={detail?.quizTitle ?? 'Chi tiết bài làm'}
+        showCloseButton
+        className="sf-history-modal"
+      >
+        {detail && (
+          <div style={{ marginTop: 12, display: 'grid', gap: 14 }}>
+            <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center' }}>
+              <span className="sf-badge" data-tone={detail.passed ? 'good' : 'bad'}>
+                {detail.score}/{detail.totalPoints} điểm ({detail.percent}%)
+              </span>
+              <span className="sf-muted">Thời gian: {duration(detail.durationSec)} · Nộp lúc {dateTime(detail.submittedAt)}</span>
+            </div>
+            <ExamResultReview
+              questions={detail.details?.questions ?? []}
+              allowReview={detail.allowReview}
+              title="Bài làm theo thứ tự đề"
+            />
+          </div>
+        )}
+      </Modal>
     </div>
   );
 }

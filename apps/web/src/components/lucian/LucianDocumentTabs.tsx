@@ -3,7 +3,7 @@
 'use client';
 
 import { useEffect, useRef, type ReactNode } from 'react';
-import { animate, motion, useMotionValue, useReducedMotion } from 'motion/react';
+import { animate, motion, useDragControls, useMotionValue, useReducedMotion } from 'motion/react';
 import './document-tabs.css';
 
 interface LucianDocumentTabsProps {
@@ -16,6 +16,7 @@ export function LucianDocumentTabs({ active, onChange, children }: LucianDocumen
   const root = useRef<HTMLDivElement>(null);
   const pill = useRef<HTMLSpanElement>(null);
   const dragX = useMotionValue(0);
+  const dragControls = useDragControls();
   const reducedMotion = useReducedMotion();
 
   const tabs = [
@@ -89,10 +90,18 @@ export function LucianDocumentTabs({ active, onChange, children }: LucianDocumen
           role="tabpanel"
           aria-labelledby={`document-tab-${active}`}
           style={{ x: dragX }}
-          drag={reducedMotion ? false : 'x'}
+          drag={reducedMotion || active === 'text' ? false : 'x'}
+          dragControls={dragControls}
+          dragListener={false}
           dragConstraints={{ left: -220, right: 220 }}
           dragElastic={0.16}
           dragMomentum={false}
+          onPointerDown={(event) => {
+            if (reducedMotion || active === 'text' || event.pointerType === 'mouse') return;
+            const target = event.target as HTMLElement | null;
+            if (target?.closest('textarea, input, select, button, a, pre, code, [data-no-tab-drag]')) return;
+            dragControls.start(event);
+          }}
           onDragStart={(_, info) => {
             // Protect browser back gesture if dragging starts too close to edges
             if (info.point.x < 24 || info.point.x > window.innerWidth - 24) {

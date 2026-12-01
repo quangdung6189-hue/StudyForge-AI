@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import './auth-page.css';
-import { LucianSignIn } from '@/components/lucian/LucianSignIn';
+import { LucianSignIn, type AuthMode } from '@/components/lucian/LucianSignIn';
 import { LucianThemeSwitch } from '@/components/lucian/LucianThemeSwitch';
 import { MathText } from '@/components/common/MathText';
 import { getSessionUser } from '@/server/auth';
@@ -16,9 +16,36 @@ const googleErrors: Record<string, string> = {
   failed: 'Không thể đăng nhập Google lúc này. Vui lòng thử lại.',
 };
 
-export default async function SignInPage({ searchParams }: { searchParams: Promise<{ google_error?: string | string[] }> }) {
+export default async function SignInPage({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    google_error?: string | string[];
+    mode?: string | string[];
+    token?: string | string[];
+    verify?: string | string[];
+    reset?: string | string[];
+  }>;
+}) {
   const params = await searchParams;
   const error = typeof params.google_error === 'string' ? googleErrors[params.google_error] ?? googleErrors.failed : '';
+  const modeParam = typeof params.mode === 'string' ? params.mode : '';
+  const tokenParam = typeof params.token === 'string' ? params.token : '';
+  const verifyToken = typeof params.verify === 'string' ? params.verify : modeParam === 'verify-email' ? tokenParam : '';
+  const resetToken = typeof params.reset === 'string' ? params.reset : modeParam === 'reset-password' ? tokenParam : '';
+
+  const initialMode: AuthMode =
+    verifyToken || modeParam === 'verify-email'
+      ? 'verify'
+      : resetToken || modeParam === 'reset-password'
+        ? 'reset'
+        : modeParam === 'forgot-password'
+          ? 'forgot'
+          : modeParam === 'register'
+            ? 'register'
+            : 'login';
+
+  const initialToken = resetToken || verifyToken || tokenParam;
   const user = await getSessionUser();
 
   return (
@@ -132,6 +159,8 @@ export default async function SignInPage({ searchParams }: { searchParams: Promi
             googleError={error}
             linkGoogle={Boolean(user)}
             currentEmail={user?.email}
+            initialMode={initialMode}
+            initialToken={initialToken}
           />
         </main>
       </div>

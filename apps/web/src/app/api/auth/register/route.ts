@@ -1,76 +1,92 @@
+import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
 import { NextResponse } from 'next/server';
-import { db } from '@studyforge/db';
+import { db, isTransientDatabaseError, transaction } from '@studyforge/db';
 import { RegisterSchema } from '@studyforge/contracts';
-import { hashPassword, createSession, setSessionCookie } from '@/server/auth';
-import { createHash } from 'node:crypto';
+import { hashPassword, hashToken, createSession, setSessionCookie } from '@/server/auth';
+import { sendVerificationEmail } from '@/server/mail';
+import { enforceRateLimit, extractClientIp, rateLimitFor, RateLimitError } from '@/server/rate-limit';
 
-const REGISTER_RATE_LIMIT = 3;
-const REGISTER_WINDOW_MS = 15 * 60 * 1000;
-
-function registerBucketId(ip: string, email: string): string {
-  return createHash('sha256').update(`register:${ip}:${email.toLowerCase()}`).digest('hex');
-}
+export const runtime = 'nodejs';
 
 export async function POST(req: Request) {
   try {
-    const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
-    const body = await req.json();
+    const ip = extractClientIp(req);
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json(
+        { error: { code: 'INVALID_INPUT', message: 'Dữ liệu không hợp lệ' } },
+        { status: 400, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+
     const parsed = RegisterSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: { code: 'INVALID_INPUT', message: parsed.error.issues[0]?.message || 'Dữ liệu không hợp lệ' } },
-        { status: 400 }
+        { status: 400, headers: { 'Cache-Control': 'no-store' } }
       );
     }
 
-    const { email, password, name, role } = parsed.data;
+    const { email, password, name, role, inviteCode } = parsed.data;
 
-    // Rate limiting: best-effort, không chặn đăng ký nếu bảng chưa sẵn sàng
-    let rateLimited = false;
-    let retryAfter = 0;
-    try {
-      const id = registerBucketId(ip, email);
-      const windowStart = Math.floor(Date.now() / REGISTER_WINDOW_MS);
-      const bucketId = createHash('sha256').update(`${id}:${windowStart}`).digest('hex');
-      const expiresAt = new Date((windowStart + 1) * REGISTER_WINDOW_MS);
+    await enforceRateLimit({
+      scope: 'auth:register',
+      key: ip,
+      limit: rateLimitFor('auth'),
+      message: 'Quá nhiều lần đăng ký. Hãy thử lại sau 15 phút.',
+    });
 
-      const bucket = await db.rateLimitBucket.upsert({
-        where: { id: bucketId },
-        create: { id: bucketId, count: 1, expiresAt },
-        update: { count: { increment: 1 } },
-      });
-      if (bucket.count > REGISTER_RATE_LIMIT) {
-        rateLimited = true;
-        retryAfter = Math.ceil((expiresAt.getTime() - Date.now()) / 1000);
+    if (role === 'teacher') {
+      const requiredInvite = process.env.TEACHER_INVITE_CODE?.trim();
+      if (requiredInvite) {
+        const supplied = (inviteCode ?? '').trim();
+        const expectedHash = createHash('sha256').update(requiredInvite).digest();
+        const suppliedHash = createHash('sha256').update(supplied).digest();
+        if (!supplied || !timingSafeEqual(expectedHash, suppliedHash)) {
+          return NextResponse.json(
+            { error: { code: 'FORBIDDEN', message: 'Mã mời giáo viên không hợp lệ.' } },
+            { status: 403, headers: { 'Cache-Control': 'no-store' } }
+          );
+        }
       }
-    } catch {
-      // Bỏ qua lỗi rate limiting (ví dụ bảng chưa migrate), vẫn cho phép đăng ký
     }
 
-    if (rateLimited) {
-      return NextResponse.json(
-        { error: { code: 'RATE_LIMITED', message: 'Quá nhiều lần đăng ký. Hãy thử lại sau 15 phút.' } },
-        { status: 429, headers: { 'Retry-After': String(retryAfter) } }
-      );
-    }
-
-    // Check existing email
-    const existing = await db.user.findUnique({ where: { email } });
+    const existing = await db.user.findUnique({ where: { email }, select: { id: true } });
     if (existing) {
       return NextResponse.json(
         { error: { code: 'EMAIL_EXISTS', message: 'Email này đã được đăng ký tài khoản' } },
-        { status: 409 }
+        { status: 409, headers: { 'Cache-Control': 'no-store' } }
       );
     }
 
     const passwordHash = await hashPassword(password);
-    const user = await db.user.create({
-      data: {
-        email,
-        name,
-        passwordHash,
-        role,
-      },
+    const verifyRawToken = randomBytes(32).toString('hex');
+    const verifyExpiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+
+    const user = await transaction(async tx => {
+      const created = await tx.user.create({
+        data: {
+          email,
+          name,
+          passwordHash,
+          role,
+        },
+      });
+      await tx.verificationToken.create({
+        data: {
+          userId: created.id,
+          tokenHash: hashToken(verifyRawToken),
+          purpose: 'verify_email',
+          expiresAt: verifyExpiresAt,
+        },
+      });
+      return created;
+    });
+
+    await sendVerificationEmail({ to: user.email, name: user.name, token: verifyRawToken }).catch(err => {
+      console.error('[auth/register] mail failed', err instanceof Error ? err.message : String(err));
     });
 
     const session = await createSession(user.id);
@@ -79,23 +95,36 @@ export async function POST(req: Request) {
     return NextResponse.json({
       success: true,
       message: 'Đăng ký tài khoản thành công',
+      emailVerified: false,
       user: {
         id: user.id,
         email: user.email,
         name: user.name,
         role: user.role,
       },
-    });
+    }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (err) {
+    if (err instanceof RateLimitError) {
+      return NextResponse.json(
+        { error: { code: 'RATE_LIMITED', message: err.message } },
+        { status: 429, headers: { 'Cache-Control': 'no-store', 'Retry-After': String(err.retryAfter) } }
+      );
+    }
     if ((err as { code?: string }).code === 'P2002') {
       return NextResponse.json(
         { error: { code: 'EMAIL_EXISTS', message: 'Email này đã được đăng ký tài khoản' } },
-        { status: 409 }
+        { status: 409, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
+    if (isTransientDatabaseError(err)) {
+      return NextResponse.json(
+        { error: { code: 'DATABASE_UNAVAILABLE', message: 'Kết nối dữ liệu đang gián đoạn. Hãy thử lại sau vài giây.' } },
+        { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '2' } }
       );
     }
     return NextResponse.json(
       { error: { code: 'SERVER_ERROR', message: 'Không thể tạo tài khoản lúc này. Vui lòng thử lại.' } },
-      { status: 500 }
+      { status: 500, headers: { 'Cache-Control': 'no-store' } }
     );
   }
 }

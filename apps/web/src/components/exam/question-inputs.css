@@ -38,3 +38,7 @@
 .qi-feedback-exp b, .qi-feedback p b { color: var(--ux-ink); }
 .qi-feedback blockquote { margin: 10px 0 0; padding: 8px 12px; border-left: 3px solid var(--ux-accent); background: var(--ux-surface); border-radius: 0 10px 10px 0; font-size: 13px; }
 @media (prefers-reduced-motion: reduce) { .qi-feedback, .qi-feedback-badge { animation: sf-fade-in .2s ease-out backwards; } }
+@media (max-width: 768px), (pointer: coarse) {
+  .qi-order-moves button { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+  .qi-match-row select { font-size: 16px; min-height: 44px; }
+}

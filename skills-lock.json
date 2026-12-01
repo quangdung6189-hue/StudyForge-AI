@@ -1,23 +1,114 @@
 {
-  "version": 1,
+  "version": 2,
   "skills": {
+    "100x": {
+      "source": "DeadInternetStudios/100x-engineer-skill",
+      "commit": "ebe7c0448b919d028acea6619c6df0de4133fea9",
+      "sourceType": "github",
+      "skillPath": "skills/100x/SKILL.md",
+      "computedHash": "534f8063c77ff37cfab074ca8edfad1ffe7de5249e61f4772aa8ad161e99326e"
+    },
+    "100x-adhd": {
+      "source": "DeadInternetStudios/100x-engineer-skill",
+      "commit": "ebe7c0448b919d028acea6619c6df0de4133fea9",
+      "sourceType": "github",
+      "skillPath": "skills/100x-adhd/SKILL.md",
+      "computedHash": "fd077cc839894e3c4bfc44ec7b044e932f4bb12c28cd70b0080207a91547936c"
+    },
+    "100x-bakeoff": {
+      "source": "DeadInternetStudios/100x-engineer-skill",
+      "commit": "ebe7c0448b919d028acea6619c6df0de4133fea9",
+      "sourceType": "github",
+      "skillPath": "skills/100x-bakeoff/SKILL.md",
+      "computedHash": "d7fd4f7491a7c08b03d4fd0c272496eeea089039dd24290af9b6b477fa887569"
+    },
+    "100x-continue": {
+      "source": "DeadInternetStudios/100x-engineer-skill",
+      "commit": "ebe7c0448b919d028acea6619c6df0de4133fea9",
+      "sourceType": "github",
+      "skillPath": "skills/100x-continue/SKILL.md",
+      "computedHash": "528f8ef1c47d55174fee304bbc756f720de49b5af925440bda16d2169a9fdc20"
+    },
+    "100x-grind": {
+      "source": "DeadInternetStudios/100x-engineer-skill",
+      "commit": "ebe7c0448b919d028acea6619c6df0de4133fea9",
+      "sourceType": "github",
+      "skillPath": "skills/100x-grind/SKILL.md",
+      "computedHash": "59b4c5de2fcd6ccdf55040725a2db4ed690ef76aab55913006357f7837360c7d"
+    },
+    "100x-judge": {
+      "source": "DeadInternetStudios/100x-engineer-skill",
+      "commit": "ebe7c0448b919d028acea6619c6df0de4133fea9",
+      "sourceType": "github",
+      "skillPath": "skills/100x-judge/SKILL.md",
+      "computedHash": "49c5a9da694652222a7a2eb130f42fa0e4f1adcb4f096c7f1979b486badf8b25"
+    },
+    "100x-mockup": {
+      "source": "DeadInternetStudios/100x-engineer-skill",
+      "commit": "ebe7c0448b919d028acea6619c6df0de4133fea9",
+      "sourceType": "github",
+      "skillPath": "skills/100x-mockup/SKILL.md",
+      "computedHash": "4e80f648dccb74949f999b4d7de4bf8e94a8929fff541a573e51ef6469553b91"
+    },
+    "100x-overnight": {
+      "source": "DeadInternetStudios/100x-engineer-skill",
+      "commit": "ebe7c0448b919d028acea6619c6df0de4133fea9",
+      "sourceType": "github",
+      "skillPath": "skills/100x-overnight/SKILL.md",
+      "computedHash": "99c18b4f85e2b8d40bc5dc0a89a7b26555b7f271ae63a347b0b75bad7a4c1607"
+    },
+    "100x-report": {
+      "source": "DeadInternetStudios/100x-engineer-skill",
+      "commit": "ebe7c0448b919d028acea6619c6df0de4133fea9",
+      "sourceType": "github",
+      "skillPath": "skills/100x-report/SKILL.md",
+      "computedHash": "7ee4e166fd351b32f8b90b43950a4d4368186bd28737cc5b253cc1b00d9d6135"
+    },
+    "100x-setup": {
+      "source": "DeadInternetStudios/100x-engineer-skill",
+      "commit": "ebe7c0448b919d028acea6619c6df0de4133fea9",
+      "sourceType": "github",
+      "skillPath": "skills/100x-setup/SKILL.md",
+      "computedHash": "f7dc60f4a825ca26d114c53fedfa8d90453a1f041e5204cc0c1a697fa24389c0"
+    },
+    "100x-solo": {
+      "source": "DeadInternetStudios/100x-engineer-skill",
+      "commit": "ebe7c0448b919d028acea6619c6df0de4133fea9",
+      "sourceType": "github",
+      "skillPath": "skills/100x-solo/SKILL.md",
+      "computedHash": "2dc1169bcbcbfb4215397e41a6b08e568abda2c09734db1bb41568b1a5b3fd5d"
+    },
+    "100x-status": {
+      "source": "DeadInternetStudios/100x-engineer-skill",
+      "commit": "ebe7c0448b919d028acea6619c6df0de4133fea9",
+      "sourceType": "github",
+      "skillPath": "skills/100x-status/SKILL.md",
+      "computedHash": "d028fb6f0cd593ef6dcd0b84212c5613c1fb2ec7ac5abed5f287fd719bf1b278"
+    },
+    "100x-wrapup": {
+      "source": "DeadInternetStudios/100x-engineer-skill",
+      "commit": "ebe7c0448b919d028acea6619c6df0de4133fea9",
+      "sourceType": "github",
+      "skillPath": "skills/100x-wrapup/SKILL.md",
+      "computedHash": "446af26cc8c819b28361042c4749ff17a358094d656d99f54afed8329bac22f9"
+    },
     "animate-ui": {
       "source": "imskyleen/animate-ui",
       "sourceType": "github",
       "skillPath": "skills/animate-ui/SKILL.md",
-      "computedHash": "bea74c688175a0a722fc280681a1fafe125933702dc05f8414709c17bfeec5cf"
+      "computedHash": "85ee2fc8886852ca2d1c4876154ff2a595103a09fbb9ab562cc550229a85d626"
     },
     "lucian-uxui": {
       "source": "Seokwoooo/lucian-uxui",
       "sourceType": "github",
       "skillPath": "skills/lucian-uxui/SKILL.md",
-      "computedHash": "c3c0e33be68a95b66ad44f0c36da3bef9ae012207f3fb8d14d58c94f6b95a711"
+      "computedHash": "26f247e0bc09b4d3ac1e18bf2ba8e4f053bcc8a84d3f63256fceea01f3ca06ec"
     },
     "ui-ux-pro-max": {
       "source": "nextlevelbuilder/ui-ux-pro-max-skill",
       "sourceType": "github",
       "skillPath": "skills/ui-ux-pro-max/SKILL.md",
-      "computedHash": "5905a2b470ca86077daf03f3c13361b949a702ae9f98399515abc55882cb9aa3"
+      "computedHash": ""
     }
   }
 }

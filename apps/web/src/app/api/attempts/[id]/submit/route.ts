@@ -1,23 +1,41 @@
-import { NextResponse } from 'next/server';
+import { z } from 'zod';
+import { AnswerMapSchema, type AnswerMap } from '@studyforge/contracts';
 import { requireUser } from '@/server/auth';
 import { submitQuizAttempt } from '@/server/data-access';
+import { apiError, invalid, ok, parseUuidParam } from '@/server/http';
+import { enforceRateLimit, rateLimitFor } from '@/server/rate-limit';
+
+const SubmitBodySchema = z.strictObject({ answers: AnswerMapSchema.optional() });
 
 export async function POST(req: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const user = await requireUser();
-    const { id } = await context.params;
-    let answers: Record<string, string[]> | undefined;
-    try {
-      const body = await req.json();
-      answers = body.answers;
-    } catch {
-      // Body may be empty if submitting currently saved answers
+    const id = parseUuidParam((await context.params).id);
+    await enforceRateLimit({
+      scope: 'attempt:submit',
+      key: user.id,
+      limit: rateLimitFor('attempt'),
+    });
+
+    const rawText = await req.text();
+    let answers: AnswerMap | undefined;
+    if (rawText.trim().length > 0) {
+      let rawJson: unknown;
+      try {
+        rawJson = JSON.parse(rawText);
+      } catch {
+        return invalid('Dữ liệu nộp bài không hợp lệ.');
+      }
+      const parsed = SubmitBodySchema.safeParse(rawJson);
+      if (!parsed.success) {
+        return invalid('Dữ liệu câu trả lời không hợp lệ.');
+      }
+      answers = parsed.data.answers;
     }
 
     const result = await submitQuizAttempt(user.id, id, answers);
-    return NextResponse.json(result);
-  } catch (err: any) {
-    const status = err.code === 'UNAUTHORIZED' ? 401 : err.code === 'NOT_FOUND' ? 404 : 500;
-    return NextResponse.json({ error: { code: err.code || 'SUBMIT_ERROR', message: err.message } }, { status });
+    return ok(result);
+  } catch (err) {
+    return apiError(err);
   }
 }

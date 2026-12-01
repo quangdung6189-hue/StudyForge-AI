@@ -4,11 +4,17 @@ import { AIGatewayError } from '@studyforge/ai';
 import { requireUser } from '@/server/auth';
 import { getOwnedDocument } from '@/server/data-access';
 import { generateQuizQuestions } from '@/server/generator';
+import { enforceRateLimit, rateLimitFor, RateLimitError } from '@/server/rate-limit';
 
 export const maxDuration = 300;
 export async function POST(req: Request) {
   try {
     const user = await requireUser();
+    await enforceRateLimit({
+      scope: 'ai:generate',
+      key: user.id,
+      limit: rateLimitFor('ai'),
+    });
     const parsed = QuizGenerateSchema.safeParse(await req.json());
     if (!parsed.success) return NextResponse.json({ error: { code: 'INVALID_INPUT', message: 'Chọn dạng câu hỏi, số câu từ 1–100 và cấu hình hợp lệ.' } }, { status: 400 });
     const input = parsed.data;
@@ -36,6 +42,12 @@ export async function POST(req: Request) {
     const questions = await generateQuizQuestions(params);
     return NextResponse.json(result(questions), { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
+    if (error instanceof RateLimitError) {
+      return NextResponse.json(
+        { error: { code: 'RATE_LIMITED', message: error.message } },
+        { status: 429, headers: { 'Cache-Control': 'no-store', 'Retry-After': String(error.retryAfter) } }
+      );
+    }
     if (error instanceof SyntaxError) return NextResponse.json({ error: { code: 'INVALID_INPUT', message: 'Dữ liệu gửi lên không hợp lệ.' } }, { status: 400 });
     if (error instanceof AIGatewayError) {
       const message = generationFailure(error).message;

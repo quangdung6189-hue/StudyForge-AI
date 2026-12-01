@@ -1,25 +1,34 @@
 'use client';
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { Suspense, useCallback, useState, useEffect, useRef } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { AnimatePresence, motion } from 'motion/react';
-import {
-  blur,
-  ReducedMotionConfig,
-  shift,
-  transition as motionTokens,
-  useShouldReduceMotion,
-  useTempoTransition,
-} from '@animate-ui/react/utils/motion';
+import { motion } from 'motion/react';
+import { useShouldReduceMotion } from '@animate-ui/react/utils/motion';
 import { CountingNumber } from '@animate-ui/react/primitives/texts/counting-number';
 import { MathText } from '@/components/common/MathText';
 import { useFeedback, useOnline } from '@/components/ui/Feedback';
+import { Modal } from '@/components/ui/Modal';
+import { ExamResultReview } from '@/components/exam/ExamResultReview';
 import { MatchingInput, OrderingInput, PracticeFeedback, QuestionAudio, type CheckFeedback } from '@/components/exam/QuestionInputs';
 
 const hasAnswer = (values?: string[]) => Array.isArray(values) && values.some((value) => value !== '');
 
 export default function TakeQuizPage() {
+  return (
+    <Suspense
+      fallback={
+        <div className="ux take-exam-canvas" style={{ display: 'grid', placeItems: 'center', minHeight: '60vh' }}>
+          <div className="sf-skel" style={{ width: 'min(480px, 92vw)', height: 320, borderRadius: 24 }} />
+        </div>
+      }
+    >
+      <TakeQuizContent />
+    </Suspense>
+  );
+}
+
+function TakeQuizContent() {
   const searchParams = useSearchParams();
   const initialCode = searchParams.get('code') || '';
 
@@ -45,31 +54,40 @@ export default function TakeQuizPage() {
   const router = useRouter();
   const { toast } = useFeedback();
   const reduceMotion = useShouldReduceMotion();
-  const panelIn = useTempoTransition(motionTokens.panelIn);
-  const panelOut = useTempoTransition(motionTokens.panelOut);
-  const directionRef = useRef<1 | -1>(1);
-  const confirmOpener = useRef<HTMLButtonElement | null>(null);
-
   const answersRef = useRef(answers);
-  answersRef.current = answers;
   const lastSavedRef = useRef<Record<string, string[]>>({});
+  const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const saveAbortRef = useRef<AbortController | null>(null);
+  const submittingRef = useRef(false);
+  const submittedRef = useRef(false);
+  const aliveRef = useRef(true);
+
+  useEffect(() => {
+    aliveRef.current = true;
+    return () => { aliveRef.current = false; };
+  }, []);
+
+  useEffect(() => {
+    answersRef.current = answers;
+  }, [answers]);
 
   // Start Exam (busy flag wraps the original flow)
-  const handleStart = async (codeToUse?: string, retry = false) => {
-    setStarting(true);
-    try {
-      await startAttempt(codeToUse, retry);
-    } finally {
-      setStarting(false);
-    }
-  };
-
-  const startAttempt = async (codeToUse?: string, retry = false) => {
+  const startAttempt = useCallback(async (codeToUse?: string, retry = false) => {
     const raw = codeToUse || shareCode;
     const code = raw.trim().toUpperCase();
     if (!code) return;
     setErrorMsg('');
     setSubmitError('');
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
+    }
+    if (saveAbortRef.current) {
+      saveAbortRef.current.abort();
+      saveAbortRef.current = null;
+    }
+    submittingRef.current = false;
+    submittedRef.current = false;
     if (retry) {
       setResult(null);
       setAnswers({});
@@ -85,6 +103,7 @@ export default function TakeQuizPage() {
       });
 
       const data = await res.json();
+      if (!aliveRef.current) return;
       if (!res.ok) {
         setErrorMsg(data.error?.message || 'Không thể bắt đầu làm bài');
         return;
@@ -109,24 +128,112 @@ export default function TakeQuizPage() {
       lastSavedRef.current = data.answers || {};
 
       if (data.isSubmitted) {
+        submittedRef.current = true;
         setResult(data);
       }
       const remaining = Math.max(0, Math.floor((new Date(data.expiresAt).getTime() - Date.now()) / 1000));
       setTimeLeftSec(remaining);
     } catch (e: any) {
-      setErrorMsg(e.message || 'Lỗi kết nối máy chủ');
+      if (aliveRef.current) setErrorMsg(e.message || 'Lỗi kết nối máy chủ');
     }
-  };
+  }, [shareCode]);
+
+  const handleStart = useCallback(async (codeToUse?: string, retry = false) => {
+    setStarting(true);
+    try {
+      await startAttempt(codeToUse, retry);
+    } finally {
+      if (aliveRef.current) setStarting(false);
+    }
+  }, [startAttempt]);
 
   useEffect(() => {
-    if (initialCode) {
-      handleStart(initialCode);
+    if (!initialCode) return;
+    let active = true;
+    const run = async () => {
+      await Promise.resolve();
+      if (active) await handleStart(initialCode);
+    };
+    void run();
+    return () => { active = false; };
+  }, [initialCode, handleStart]);
+
+  const handleSubmit = useCallback(async (overrideAnswers?: Record<string, string[]>) => {
+    if (!attempt || submitting || submittingRef.current) return;
+    submittingRef.current = true;
+    if (saveTimerRef.current) {
+      clearTimeout(saveTimerRef.current);
+      saveTimerRef.current = null;
     }
-  }, [initialCode]);
+    if (saveAbortRef.current) {
+      saveAbortRef.current.abort();
+      saveAbortRef.current = null;
+    }
+    setSubmitting(true);
+    setSubmitError('');
+
+    const finalAnswers = overrideAnswers || answersRef.current;
+    const maxRetries = 2;
+
+    for (let attemptCount = 0; attemptCount <= maxRetries; attemptCount++) {
+      try {
+        const res = await fetch(`/api/attempts/${attempt.attemptId}/submit`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ answers: finalAnswers }),
+        });
+        const data = await res.json();
+        if (!aliveRef.current) return;
+        if (res.ok) {
+          submittedRef.current = true;
+          submittingRef.current = false;
+          try {
+            localStorage.removeItem(`sf_attempt_${attempt.attemptId}`);
+          } catch {}
+          setResult(data);
+          setSubmitting(false);
+          return;
+        }
+
+        if (attemptCount === maxRetries) {
+          setSubmitError(data.error?.message || 'Không thể nộp bài do nghẽn mạng máy chủ. Vui lòng bấm thử lại.');
+        }
+      } catch {
+        if (!aliveRef.current) return;
+        if (attemptCount === maxRetries) {
+          setSubmitError('Lỗi kết nối khi nộp bài. Vui lòng kiểm tra mạng và bấm Thử nộp lại.');
+        }
+      }
+
+      if (attemptCount < maxRetries) {
+        await new Promise(r => setTimeout(r, 1000 * (attemptCount + 1)));
+      }
+    }
+
+    submittingRef.current = false;
+    if (aliveRef.current) setSubmitting(false);
+  }, [attempt, submitting]);
+
+  const submitRef = useRef(handleSubmit);
+  useEffect(() => {
+    submitRef.current = handleSubmit;
+  }, [handleSubmit]);
+
+  // Warn before accidental navigation during active exam
+  useEffect(() => {
+    if (!attempt || result) return;
+    const guard = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', guard);
+    return () => window.removeEventListener('beforeunload', guard);
+  }, [attempt, result]);
 
   // Countdown timer calculated directly from server expiresAt with auto-submit jitter
   useEffect(() => {
     if (!attempt || result) return;
+    let autoTimer: ReturnType<typeof setTimeout> | null = null;
     const interval = setInterval(() => {
       const remaining = Math.max(0, Math.floor((new Date(attempt.expiresAt).getTime() - Date.now()) / 1000));
       setTimeLeftSec(remaining);
@@ -134,17 +241,20 @@ export default function TakeQuizPage() {
         clearInterval(interval);
         // Random jitter (0 - 1500ms) prevents thundering herd when 100 students reach 0:00 simultaneously
         const jitter = Math.floor(Math.random() * 1500);
-        setTimeout(() => {
-          handleSubmit();
+        autoTimer = setTimeout(() => {
+          void submitRef.current();
         }, jitter);
       }
     }, 1000);
-    return () => clearInterval(interval);
+    return () => {
+      clearInterval(interval);
+      if (autoTimer) clearTimeout(autoTimer);
+    };
   }, [attempt, result]);
 
   // Delta autosave: Only send dirty (modified) answers to drastically cut DB load and query duration
   useEffect(() => {
-    if (!attempt || result || Object.keys(answers).length === 0) return;
+    if (!attempt || result || submitting || submittingRef.current || submittedRef.current || Object.keys(answers).length === 0) return;
 
     // Cache locally immediately on each change
     try {
@@ -153,6 +263,9 @@ export default function TakeQuizPage() {
     if (!online) { setSaveStatus('offline'); return; }
 
     const saveTimer = setTimeout(async () => {
+      saveTimerRef.current = null;
+      if (!aliveRef.current || submittingRef.current || submittedRef.current) return;
+
       // Find modified answers since last successful save
       const dirty: Record<string, string[]> = {};
       for (const [qId, vals] of Object.entries(answers)) {
@@ -163,43 +276,53 @@ export default function TakeQuizPage() {
       }
 
       if (Object.keys(dirty).length === 0) {
+        setSaveStatus('saved');
         return; // Already synchronized
       }
 
+      const controller = new AbortController();
+      saveAbortRef.current = controller;
       setSaveStatus('saving');
       try {
         const res = await fetch(`/api/attempts/${attempt.attemptId}/save-answers`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ answers: dirty }),
+          signal: controller.signal,
         });
+        if (!aliveRef.current || submittingRef.current || submittedRef.current) return;
         if (res.ok) {
           lastSavedRef.current = { ...lastSavedRef.current, ...dirty };
           setSaveStatus('saved');
         } else {
           setSaveStatus('error');
         }
-      } catch {
+      } catch (err) {
+        if ((err as Error).name === 'AbortError' || !aliveRef.current || submittingRef.current || submittedRef.current) return;
         setSaveStatus('error');
+      } finally {
+        if (saveAbortRef.current === controller) {
+          saveAbortRef.current = null;
+        }
       }
     }, 1000);
+    saveTimerRef.current = saveTimer;
 
-    return () => clearTimeout(saveTimer);
-  }, [answers, attempt, result, online]);
+    return () => {
+      clearTimeout(saveTimer);
+      if (saveTimerRef.current === saveTimer) saveTimerRef.current = null;
+      if (saveAbortRef.current) {
+        saveAbortRef.current.abort();
+        saveAbortRef.current = null;
+      }
+    };
+  }, [answers, attempt, result, online, submitting]);
 
   // Flags ("xem lại sau") live on this device only
   useEffect(() => {
     if (!attempt) return;
     try { setFlags(new Set(JSON.parse(localStorage.getItem(`sf_flags_${attempt.attemptId}`) || '[]'))); } catch { setFlags(new Set()); }
   }, [attempt?.attemptId]);
-  const toggleFlag = (questionId: string) => {
-    setFlags(prev => {
-      const next = new Set(prev);
-      if (next.has(questionId)) next.delete(questionId); else next.add(questionId);
-      try { localStorage.setItem(`sf_flags_${attempt?.attemptId}`, JSON.stringify([...next])); } catch {}
-      return next;
-    });
-  };
 
   // Practice mode: check one answer now (server reveals the key only for practice quizzes)
   const checkAnswer = async (questionId: string) => {
@@ -235,72 +358,8 @@ export default function TakeQuizPage() {
 
   const setAnswer = (questionId: string, values: string[]) => {
     if (checked[questionId]) return;
+    setSaveStatus(online ? 'saving' : 'offline');
     setAnswers(prev => ({ ...prev, [questionId]: values }));
-  };
-
-  const handleSelectOption = (questionId: string, optionId: string, isMultiple = false) => {
-    if (checked[questionId]) return; // checked practice answers are locked
-    setAnswers(prev => {
-      const current = prev[questionId] || [];
-      if (isMultiple) {
-        const next = current.includes(optionId)
-          ? current.filter(id => id !== optionId)
-          : [...current, optionId];
-        return { ...prev, [questionId]: next };
-      }
-      return { ...prev, [questionId]: [optionId] };
-    });
-  };
-
-  const handleSubmit = async (overrideAnswers?: Record<string, string[]>) => {
-    if (!attempt || submitting) return;
-    setSubmitting(true);
-    setSubmitError('');
-
-    const finalAnswers = overrideAnswers || answersRef.current;
-    const maxRetries = 2;
-
-    for (let attemptCount = 0; attemptCount <= maxRetries; attemptCount++) {
-      try {
-        const res = await fetch(`/api/attempts/${attempt.attemptId}/submit`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ answers: finalAnswers }),
-        });
-        const data = await res.json();
-        if (res.ok) {
-          try {
-            localStorage.removeItem(`sf_attempt_${attempt.attemptId}`);
-          } catch {}
-          setResult(data);
-          setSubmitting(false);
-          return;
-        }
-
-        if (attemptCount === maxRetries) {
-          setSubmitError(data.error?.message || 'Không thể nộp bài do nghẽn mạng máy chủ. Vui lòng bấm thử lại.');
-        }
-      } catch (err: any) {
-        if (attemptCount === maxRetries) {
-          setSubmitError('Lỗi kết nối khi nộp bài. Vui lòng kiểm tra mạng và bấm Thử nộp lại.');
-        }
-      }
-
-      if (attemptCount < maxRetries) {
-        await new Promise(r => setTimeout(r, 1000 * (attemptCount + 1)));
-      }
-    }
-
-    setSubmitting(false);
-  };
-
-  const formatTimer = (totalSeconds: number) => {
-    const hours = Math.floor(totalSeconds / 3600);
-    const mins = Math.floor((totalSeconds % 3600) / 60);
-    const secs = totalSeconds % 60;
-    const mm = mins.toString().padStart(2, '0');
-    const ss = secs.toString().padStart(2, '0');
-    return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
   };
 
   // Each view (room, result) starts at the top of the page
@@ -318,13 +377,46 @@ export default function TakeQuizPage() {
     else if (timeLeftSec === 60) setTimeNotice('Còn 1 phút làm bài. Bài sẽ tự nộp khi hết giờ.');
   }, [timeLeftSec, attempt, result]);
 
-  const goTo = (next: number) => {
+  const formatTimer = (totalSeconds: number) => {
+    const hours = Math.floor(totalSeconds / 3600);
+    const mins = Math.floor((totalSeconds % 3600) / 60);
+    const secs = totalSeconds % 60;
+    const mm = mins.toString().padStart(2, '0');
+    const ss = secs.toString().padStart(2, '0');
+    return hours > 0 ? `${hours}:${mm}:${ss}` : `${mm}:${ss}`;
+  };
+
+  const attemptId = attempt?.attemptId;
+  const toggleFlag = useCallback((questionId: string) => {
+    setFlags(prev => {
+      const next = new Set(prev);
+      if (next.has(questionId)) next.delete(questionId); else next.add(questionId);
+      try { localStorage.setItem(`sf_flags_${attemptId}`, JSON.stringify([...next])); } catch {}
+      return next;
+    });
+  }, [attemptId]);
+
+  const handleSelectOption = useCallback((questionId: string, optionId: string, isMultiple = false) => {
+    if (checked[questionId]) return; // checked practice answers are locked
+    setSaveStatus(online ? 'saving' : 'offline');
+    setAnswers(prev => {
+      const current = prev[questionId] || [];
+      if (isMultiple) {
+        const next = current.includes(optionId)
+          ? current.filter(id => id !== optionId)
+          : [...current, optionId];
+        return { ...prev, [questionId]: next };
+      }
+      return { ...prev, [questionId]: [optionId] };
+    });
+  }, [checked, online]);
+
+  const goTo = useCallback((next: number) => {
     if (!attempt) return;
     const clamped = Math.max(0, Math.min(attempt.questions.length - 1, next));
     if (clamped === currentIdx) return;
-    directionRef.current = clamped > currentIdx ? 1 : -1;
     setCurrentIdx(clamped);
-  };
+  }, [attempt, currentIdx]);
 
   // Keyboard: A–H / 1–9 pick an option, ← → move between questions (never while typing)
   useEffect(() => {
@@ -360,26 +452,9 @@ export default function TakeQuizPage() {
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  });
+  }, [attempt, currentIdx, result, confirmOpen, goTo, toggleFlag, handleSelectOption]);
 
-  // Confirmation dialog: Escape closes, focus returns to the button that opened it
-  useEffect(() => {
-    if (!confirmOpen) return;
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
-        event.preventDefault();
-        setConfirmOpen(false);
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => {
-      window.removeEventListener('keydown', onKey);
-      confirmOpener.current?.focus();
-    };
-  }, [confirmOpen]);
-
-  const requestSubmit = (event: React.MouseEvent<HTMLButtonElement>) => {
-    confirmOpener.current = event.currentTarget;
+  const requestSubmit = () => {
     setConfirmOpen(true);
   };
 
@@ -976,48 +1051,11 @@ export default function TakeQuizPage() {
           )}
         </div>
 
-        {questionsList.length > 0 && (
-          <div>
-            <div className="res-review-title">
-              <h3>Chi tiết giải thích &amp; Căn cứ trích dẫn nguồn</h3>
-            </div>
-            {questionsList.map((q: any, idx: number) => (
-              <div
-                key={idx}
-                className="res-review-item sf-reveal"
-                style={{ '--item-tone': q.correct ? 'var(--ux-mint)' : 'var(--ux-danger)' } as React.CSSProperties}
-              >
-                <div className="res-review-head">
-                  <span className="res-review-badge">
-                    <i aria-hidden="true">
-                      {q.correct ? (
-                        <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"><polyline points="20 6 9 17 4 12" /></svg>
-                      ) : (
-                        <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round"><line x1="18" y1="6" x2="6" y2="18" /><line x1="6" y1="6" x2="18" y2="18" /></svg>
-                      )}
-                    </i>
-                    Câu {idx + 1}: {q.correct ? 'Đúng' : 'Chưa đúng'}
-                  </span>
-                  <span className="res-review-pts">+{q.earnedPoints}/{q.points} điểm</span>
-                </div>
-                {q.pendingReview && <div className="res-pending">Chờ giáo viên xem xét cách diễn đạt của bạn.</div>}
-                {q.feedback && <div className="res-pending" data-tone="teacher"><b>Nhận xét của giáo viên:</b> {q.feedback}</div>}
-
-                {q.explanation && (
-                  <div style={{ fontSize: '13.5px', color: 'var(--ux-ink-2)', marginTop: '10px', lineHeight: 1.7 }}>
-                    <b style={{ color: 'var(--ux-ink)' }}>Giải thích chi tiết:</b> <MathText text={q.explanation} inline />
-                  </div>
-                )}
-
-                {q.sourceRefs?.length > 0 && (
-                  <div className="citation-tag">
-                    <b style={{ color: 'var(--ux-accent-text)' }}>Trích dẫn tài liệu:</b> “<MathText text={q.sourceRefs[0].quote} inline />”
-                  </div>
-                )}
-              </div>
-            ))}
-          </div>
-        )}
+        <ExamResultReview
+          questions={questionsList}
+          allowReview={Boolean(result.details)}
+          title="Chi tiết giải thích & Căn cứ trích dẫn nguồn"
+        />
       </div>
     );
   }
@@ -1029,7 +1067,6 @@ export default function TakeQuizPage() {
   const answeredCount = attempt.questions.filter((q: any) => hasAnswer(answers[q.id])).length;
   const unansweredCount = Math.max(0, totalQuestions - answeredCount);
   const timeLevel = timeLeftSec <= 120 ? 'danger' : timeLeftSec <= 300 ? 'warn' : 'ok';
-  const direction = directionRef.current;
   const isChoice = !(!currentQ.options || currentQ.options.length === 0 || currentQ.type === 'fill' || currentQ.type === 'short' || currentQ.type === 'ordering' || currentQ.type === 'matching');
   const isPractice = Boolean(attempt.isPracticeMode);
   const feedback: CheckFeedback | undefined = checked[currentQ.id];
@@ -1527,11 +1564,16 @@ export default function TakeQuizPage() {
         .confirm-stats b { display: block; font-size: 22px; font-weight: 850; font-variant-numeric: tabular-nums; }
         .confirm-stats span { font-size: 12px; font-weight: 650; color: var(--ux-ink-3); }
         .confirm-actions { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; }
-        @media (max-width: 768px) {
-          .exam-header { top: 66px; padding: 12px 14px 0; }
+        @media (max-width: 768px), (pointer: coarse) {
+          .exam-header { top: 66px; padding: 12px 14px 0; -webkit-backdrop-filter: none; backdrop-filter: none; background: var(--ux-surface); }
           .exam-progress { margin: 0 -14px; }
           .q-box { padding: 22px 18px 20px; }
           .palette { position: static; }
+          .palette-grid { grid-template-columns: repeat(auto-fill, minmax(46px, 1fr)); }
+          .palette-num { min-width: 44px; min-height: 44px; height: 44px; }
+          .q-btn, .res-btn, .join-btn { min-height: 44px; }
+          .q-flag { min-height: 44px; height: auto; padding: 8px 12px; }
+          .q-input, .join-input { font-size: 16px; }
         }
         @media (max-width: 560px) {
           .exam-header-row { flex-wrap: nowrap; gap: 10px; padding-bottom: 10px; }
@@ -1613,24 +1655,12 @@ export default function TakeQuizPage() {
 
       <div className="exam-layout">
         <div className="q-box">
-          <ReducedMotionConfig>
-            <AnimatePresence mode="wait" initial={false} custom={direction}>
-              <motion.div
-                key={currentQ.id}
-                custom={direction}
-                initial={{
-                  opacity: 0,
-                  filter: blur.panel,
-                  transform: reduceMotion ? 'none' : `translate3d(${direction * shift.step}px, 0, 0)`,
-                }}
-                animate={{ opacity: 1, filter: 'blur(0px)', transform: 'translate3d(0, 0, 0)', transition: panelIn }}
-                exit={{
-                  opacity: 0,
-                  filter: blur.panel,
-                  transform: reduceMotion ? 'none' : `translate3d(${direction * -shift.step}px, 0, 0)`,
-                  transition: panelOut,
-                }}
-              >
+          <motion.div
+            key={currentQ.id}
+            initial={reduceMotion ? false : { opacity: 0.72 }}
+            animate={{ opacity: 1 }}
+            transition={{ duration: reduceMotion ? 0 : 0.14 }}
+          >
                 <div className="q-meta">
                   <span className="q-num">
                     CÂU <b>{currentIdx + 1}</b> / {totalQuestions}
@@ -1743,9 +1773,7 @@ export default function TakeQuizPage() {
                     <small>Chế độ luyện tập: xem đáp án và lời giải ngay. Câu đã kiểm tra sẽ được khoá.</small>
                   </div>
                 ))}
-              </motion.div>
-            </AnimatePresence>
-          </ReducedMotionConfig>
+          </motion.div>
 
           <div className="q-nav">
             <button type="button" className="q-btn prev" onClick={() => goTo(currentIdx - 1)} disabled={currentIdx === 0}>
@@ -1839,54 +1867,52 @@ export default function TakeQuizPage() {
         </aside>
       </div>
 
-      {confirmOpen && (
-        <div
-          className="sf-dialog-backdrop"
-          onClick={(event) => {
-            if (event.target === event.currentTarget) setConfirmOpen(false);
-          }}
-        >
-          <div className="sf-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-submit-title" aria-describedby="confirm-submit-desc">
-            <h2 id="confirm-submit-title" style={{ margin: 0, fontSize: 19, fontWeight: 850, letterSpacing: '-0.02em', color: 'var(--ux-ink)' }}>
-              Nộp bài thi ngay?
-            </h2>
-            <p id="confirm-submit-desc" style={{ margin: '8px 0 0', fontSize: 14, lineHeight: 1.6, color: 'var(--ux-ink-2)' }}>
-              {unansweredCount > 0
-                ? `Bạn còn ${unansweredCount} câu chưa trả lời. Sau khi nộp sẽ không thể sửa đáp án.`
-                : 'Bạn đã trả lời tất cả câu hỏi. Sau khi nộp sẽ không thể sửa đáp án.'}
-              {flags.size > 0 && ` Còn ${flags.size} câu bạn đánh dấu để xem lại.`}
-            </p>
-            <div className="confirm-stats">
-              <div>
-                <b style={{ color: 'var(--ux-mint)' }}>{answeredCount}</b>
-                <span>Đã trả lời</span>
-              </div>
-              <div>
-                <b style={{ color: unansweredCount ? 'var(--ux-warn)' : 'var(--ux-ink-3)' }}>{unansweredCount}</b>
-                <span>Chưa trả lời</span>
-              </div>
-            </div>
-            <div className="confirm-actions">
-              <button type="button" className="q-btn" autoFocus onClick={() => setConfirmOpen(false)}>
-                Tiếp tục làm bài
-              </button>
-              <button
-                type="button"
-                className="q-btn submit"
-                onClick={() => {
-                  setConfirmOpen(false);
-                  void handleSubmit();
-                }}
-              >
-                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-                  <polyline points="20 6 9 17 4 12" />
-                </svg>
-                Nộp bài
-              </button>
-            </div>
+      <Modal
+        open={confirmOpen}
+        onClose={() => setConfirmOpen(false)}
+        role="alertdialog"
+        labelledBy="confirm-submit-title"
+        describedBy="confirm-submit-desc"
+        showCloseButton={false}
+      >
+        <h2 id="confirm-submit-title" style={{ margin: 0, fontSize: 19, fontWeight: 850, letterSpacing: '-0.02em', color: 'var(--ux-ink)' }}>
+          Nộp bài thi ngay?
+        </h2>
+        <p id="confirm-submit-desc" style={{ margin: '8px 0 0', fontSize: 14, lineHeight: 1.6, color: 'var(--ux-ink-2)' }}>
+          {unansweredCount > 0
+            ? `Bạn còn ${unansweredCount} câu chưa trả lời. Sau khi nộp sẽ không thể sửa đáp án.`
+            : 'Bạn đã trả lời tất cả câu hỏi. Sau khi nộp sẽ không thể sửa đáp án.'}
+          {flags.size > 0 && ` Còn ${flags.size} câu bạn đánh dấu để xem lại.`}
+        </p>
+        <div className="confirm-stats">
+          <div>
+            <b style={{ color: 'var(--ux-mint)' }}>{answeredCount}</b>
+            <span>Đã trả lời</span>
+          </div>
+          <div>
+            <b style={{ color: unansweredCount ? 'var(--ux-warn)' : 'var(--ux-ink-3)' }}>{unansweredCount}</b>
+            <span>Chưa trả lời</span>
           </div>
         </div>
-      )}
+        <div className="confirm-actions">
+          <button type="button" className="q-btn" autoFocus onClick={() => setConfirmOpen(false)}>
+            Tiếp tục làm bài
+          </button>
+          <button
+            type="button"
+            className="q-btn submit"
+            onClick={() => {
+              setConfirmOpen(false);
+              void handleSubmit();
+            }}
+          >
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <polyline points="20 6 9 17 4 12" />
+            </svg>
+            Nộp bài
+          </button>
+        </div>
+      </Modal>
     </div>
   );
 }

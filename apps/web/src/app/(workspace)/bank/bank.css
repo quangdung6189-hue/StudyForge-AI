@@ -12,6 +12,8 @@
 .bank-answer { font-size: 13px; color: var(--ux-ink-2); }
 .bank-answer summary { font-size: 12px; font-weight: 750; color: var(--ux-ink-3); cursor: pointer; }
 .bank-tags { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+.bank-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 10px; }
+.bank-pagination { display: flex; align-items: center; justify-content: center; gap: 10px; flex-wrap: wrap; padding: 8px 0 88px; font-size: 13px; font-weight: 700; color: var(--ux-ink-2); }
 .bank-tag { display: inline-flex; align-items: center; gap: 4px; padding: 3px 4px 3px 10px; border-radius: 999px; background: var(--ux-accent-soft); color: var(--ux-accent-text); font-size: 11.5px; font-weight: 750; animation: sf-pop-in .3s var(--ux-spring-pop); }
 .bank-tag button { width: 18px; height: 18px; border: 0; border-radius: 50%; background: transparent; color: inherit; cursor: pointer; font-size: 13px; line-height: 1; display: grid; place-items: center; }
 .bank-tag button:hover { background: color-mix(in srgb, var(--ux-accent) 18%, transparent); }
@@ -22,4 +24,11 @@
 .bank-dock button { border: 0; border-radius: 9px; padding: 8px 14px; background: var(--ux-page); color: var(--ux-ink); font: inherit; font-size: 12.5px; font-weight: 800; cursor: pointer; transition: transform .4s var(--ux-spring-press), opacity .2s; }
 .bank-dock button:active:not(:disabled) { transform: var(--ux-press); }
 .bank-dock button:disabled { opacity: .5; cursor: not-allowed; }
-@media (max-width: 768px) { .bank-dock { bottom: calc(80px + env(safe-area-inset-bottom)); width: calc(100vw - 32px); justify-content: space-between; } }
+@media (max-width: 768px), (pointer: coarse) {
+  .bank-dock { bottom: calc(80px + env(safe-area-inset-bottom)); width: calc(100vw - 32px); justify-content: space-between; }
+  .bank-answer summary { min-height: 44px; display: flex; align-items: center; }
+  .bank-tags button,
+  .bank-actions button,
+  .bank-dock button { min-width: 44px; min-height: 44px; }
+  .bank-tag-input { width: 148px; min-height: 44px; font-size: 16px; padding: 0 12px; }
+}

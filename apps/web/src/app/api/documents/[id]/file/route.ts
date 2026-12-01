@@ -2,13 +2,16 @@ import { requireUser } from '@/server/auth';
 import { db } from '@studyforge/db';
 import { readOriginalDocument } from '@/server/document-files';
 import { uploadErrorResponse } from '@/server/upload-errors';
+import { apiError, parseUuidParam } from '@/server/http';
+import { escapeHtml } from '@/lib/file-signatures';
 
 export const runtime = 'nodejs';
 export const dynamic = 'force-dynamic';
 
 export async function GET(req: Request, context: { params: Promise<{ id: string }> }) {
   try {
-    const user = await requireUser(); const { id } = await context.params;
+    const user = await requireUser();
+    const id = parseUuidParam((await context.params).id);
     const doc = await db.document.findFirst({ where: { id, ownerId: user.id } });
     if (!doc) return Response.json({ error: { code: 'NOT_FOUND', message: 'Không tìm thấy tài liệu.' } }, { status: 404 });
     const bytes = await readOriginalDocument(user.id, doc.storageKey, id);
@@ -60,8 +63,10 @@ export async function GET(req: Request, context: { params: Promise<{ id: string 
       },
     });
   } catch (error) {
-    if ((error as { code?: string }).code === 'UNAUTHORIZED') return uploadErrorResponse(error);
-    const msg = (error as Error)?.message || 'Không mở được file gốc. Bạn có thể tải lại file.';
+    const code = (error as { code?: string }).code;
+    if (code === 'UNAUTHORIZED') return uploadErrorResponse(error);
+    if (code === 'INVALID_INPUT') return apiError(error);
+    const msg = escapeHtml((error as Error)?.message || 'Không mở được file gốc. Bạn có thể tải lại file.');
     return new Response(
       `<!DOCTYPE html><html><head><meta charset="utf-8"><style>body{margin:0;padding:36px;font-family:system-ui,-apple-system,sans-serif;background:#090D16;color:#e2e8f0;text-align:center;display:flex;flex-direction:column;align-items:center;justify-content:center;min-height:280px;}h3{color:#f87171;margin-bottom:8px;font-size:18px;}p{color:#94a3b8;font-size:13.5px;max-width:480px;line-height:1.6;margin:0 0 16px;}.btn{display:inline-block;padding:8px 16px;background:#4F46E5;color:#fff;border-radius:10px;text-decoration:none;font-size:13px;font-weight:700;}</style></head><body><h3>Không thể hiển thị trực tiếp file gốc</h3><p>${msg}<br/>Văn bản bóc tách và toàn bộ câu hỏi vẫn được bảo toàn đầy đủ.</p><a href="javascript:location.reload()" class="btn">Thử tải lại</a></body></html>`,
       { status: 200, headers: { 'Content-Type': 'text/html; charset=utf-8', 'X-Frame-Options': 'SAMEORIGIN', 'Cache-Control': 'no-store' } }

@@ -3,6 +3,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ReducedMotionConfig, scale, spring, transition, useShouldReduceMotion, useTempoTransition } from '@animate-ui/react/utils/motion';
+import { Modal } from './Modal';
 import './feedback.css';
 
 type Tone = 'info' | 'success' | 'danger';
@@ -40,7 +41,7 @@ function ToastStack({ toasts, dismiss }: { toasts: Toast[]; dismiss: (id: number
   const enter = useTempoTransition(spring.toast);
   const leave = useTempoTransition(transition.dismiss);
   const fade = useTempoTransition(transition.fade);
-  const hidden = { opacity: 0, filter: 'blur(4px)', transform: reduce ? 'none' : `translate3d(0, 14px, 0) scale(${scale.toast})` };
+  const hidden = { opacity: 0, transform: reduce ? 'none' : `translate3d(0, 14px, 0) scale(${scale.toast})` };
   return (
     <div className="sf-toasts" aria-live="polite" aria-atomic="false">
       <AnimatePresence initial={false}>
@@ -52,7 +53,7 @@ function ToastStack({ toasts, dismiss }: { toasts: Toast[]; dismiss: (id: number
             data-tone={t.tone}
             role={t.tone === 'danger' ? 'alert' : 'status'}
             initial={hidden}
-            animate={{ opacity: 1, filter: 'blur(0px)', transform: 'translate3d(0, 0, 0) scale(1)', transition: { ...enter, opacity: fade, filter: fade } }}
+            animate={{ opacity: 1, transform: 'translate3d(0, 0, 0) scale(1)', transition: { ...enter, opacity: fade } }}
             exit={{ ...hidden, transition: leave }}
           >
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICONS[t.tone]}</svg>
@@ -69,35 +70,27 @@ function ToastStack({ toasts, dismiss }: { toasts: Toast[]; dismiss: (id: number
 
 function ConfirmDialog({ pending, close }: { pending: Pending; close: (ok: boolean) => void }) {
   const cancelRef = useRef<HTMLButtonElement>(null);
-  const opener = useRef<Element | null>(null);
-  useEffect(() => {
-    opener.current = document.activeElement;
-    cancelRef.current?.focus();
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); close(false); }
-      if (event.key === 'Tab') {
-        const items = [...document.querySelectorAll<HTMLElement>('.sf-dialog [data-dialog-action]')];
-        if (!items.length) return;
-        const index = items.indexOf(document.activeElement as HTMLElement);
-        const next = event.shiftKey ? (index <= 0 ? items.length - 1 : index - 1) : (index + 1) % items.length;
-        event.preventDefault();
-        items[next].focus();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => { window.removeEventListener('keydown', onKey); (opener.current as HTMLElement | null)?.focus?.(); };
-  }, [close]);
   return (
-    <div className="sf-dialog-backdrop" onClick={event => { if (event.target === event.currentTarget) close(false); }}>
-      <div className="sf-dialog sf-confirm" role="alertdialog" aria-modal="true" aria-labelledby="sf-confirm-title" aria-describedby={pending.message ? 'sf-confirm-desc' : undefined}>
-        <h2 id="sf-confirm-title">{pending.title}</h2>
-        {pending.message && <p id="sf-confirm-desc">{pending.message}</p>}
-        <div className="sf-confirm-actions">
-          <button ref={cancelRef} type="button" className="sf-confirm-btn" data-dialog-action onClick={() => close(false)}>{pending.cancelLabel ?? 'Huỷ'}</button>
-          <button type="button" className="sf-confirm-btn" data-tone={pending.tone ?? 'primary'} data-dialog-action onClick={() => close(true)}>{pending.confirmLabel ?? 'Đồng ý'}</button>
-        </div>
+    <Modal
+      open
+      onClose={() => close(false)}
+      role="alertdialog"
+      labelledBy="sf-confirm-title"
+      describedBy={pending.message ? 'sf-confirm-desc' : undefined}
+      initialFocusRef={cancelRef}
+      className="sf-confirm"
+    >
+      <h2 id="sf-confirm-title">{pending.title}</h2>
+      {pending.message && <p id="sf-confirm-desc">{pending.message}</p>}
+      <div className="sf-confirm-actions">
+        <button ref={cancelRef} type="button" className="sf-confirm-btn" data-dialog-action onClick={() => close(false)}>
+          {pending.cancelLabel ?? 'Huỷ'}
+        </button>
+        <button type="button" className="sf-confirm-btn" data-tone={pending.tone ?? 'primary'} data-dialog-action onClick={() => close(true)}>
+          {pending.confirmLabel ?? 'Đồng ý'}
+        </button>
       </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -111,9 +104,12 @@ function NetworkBanner() {
     if (!online) { wasOffline.current = true; return; }
     if (!wasOffline.current) return;
     wasOffline.current = false;
-    setBackOnline(true);
-    const t = window.setTimeout(() => setBackOnline(false), 2600);
-    return () => window.clearTimeout(t);
+    const showTimer = window.setTimeout(() => setBackOnline(true), 0);
+    const hideTimer = window.setTimeout(() => setBackOnline(false), 2600);
+    return () => {
+      window.clearTimeout(showTimer);
+      window.clearTimeout(hideTimer);
+    };
   }, [online]);
   const visible = !online || backOnline;
   return (

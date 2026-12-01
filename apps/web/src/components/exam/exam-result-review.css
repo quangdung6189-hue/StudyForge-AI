@@ -1,0 +1,185 @@
+.res-review-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin: 0 0 16px;
+}
+.res-review-title h3 {
+  font-size: 18px;
+  font-weight: 850;
+  letter-spacing: -0.02em;
+  color: var(--ux-ink);
+  margin: 0;
+}
+.res-review-item {
+  position: relative;
+  padding: 18px 20px 18px 22px;
+  border-radius: 16px;
+  background: var(--ux-surface);
+  border: 1px solid var(--ux-line);
+  box-shadow: var(--ux-elev-1);
+  margin-bottom: 12px;
+  text-align: left;
+  overflow: hidden;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 180px;
+}
+.sf-dialog .res-review-item {
+  content-visibility: visible;
+}
+.res-review-item::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: var(--item-tone);
+}
+.res-review-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+.res-review-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13.5px;
+  font-weight: 800;
+  color: var(--item-tone);
+}
+.res-review-badge i {
+  width: 22px;
+  height: 22px;
+  border-radius: 7px;
+  display: grid;
+  place-items: center;
+  background: color-mix(in srgb, var(--item-tone) 14%, transparent);
+}
+.res-review-pts {
+  font-size: 12px;
+  font-weight: 750;
+  color: var(--ux-ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.res-review-stem {
+  margin-top: 10px;
+  font-size: 14.5px;
+  font-weight: 700;
+  line-height: 1.65;
+  color: var(--ux-ink);
+  overflow-wrap: break-word;
+}
+.res-review-options {
+  display: grid;
+  gap: 6px;
+  margin-top: 10px;
+}
+.res-review-opt {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: 11px;
+  border: 1px solid var(--ux-line);
+  background: var(--ux-surface-2);
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--ux-ink-2);
+}
+.res-review-opt[data-picked="true"] {
+  border-color: var(--ux-accent);
+  background: color-mix(in srgb, var(--ux-accent) 8%, var(--ux-surface));
+  color: var(--ux-ink);
+}
+.res-review-opt[data-correct="true"] {
+  border-color: var(--ux-mint);
+  background: color-mix(in srgb, var(--ux-mint) 9%, var(--ux-surface));
+  color: var(--ux-ink);
+}
+.res-review-opt-main {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+.res-review-opt-tags {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+  font-size: 11px;
+  font-weight: 800;
+}
+.res-review-tag {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ux-surface);
+  border: 1px solid var(--ux-line-2);
+  color: var(--ux-ink-2);
+}
+.res-review-tag.good {
+  color: var(--ux-mint);
+  border-color: color-mix(in srgb, var(--ux-mint) 35%, transparent);
+}
+.res-review-tag.pick {
+  color: var(--ux-accent-text);
+  border-color: color-mix(in srgb, var(--ux-accent) 35%, transparent);
+}
+.res-review-answer-row {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: var(--ux-surface-2);
+  border: 1px solid var(--ux-line);
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--ux-ink-2);
+}
+.res-review-exp {
+  font-size: 13.5px;
+  color: var(--ux-ink-2);
+  margin-top: 10px;
+  line-height: 1.7;
+}
+.res-review-exp b {
+  color: var(--ux-ink);
+}
+.res-review-locked {
+  padding: 16px 18px;
+  border-radius: 16px;
+  border: 1px dashed var(--ux-line-2);
+  background: var(--ux-surface-2);
+  color: var(--ux-ink-3);
+  font-size: 13.5px;
+  text-align: center;
+}
+.res-pending {
+  margin-top: 8px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: var(--ux-warn);
+  background: color-mix(in srgb, var(--ux-warn) 10%, transparent);
+}
+.res-pending[data-tone="teacher"] {
+  color: var(--ux-ink-2);
+  background: var(--ux-accent-soft);
+}
+.citation-tag {
+  margin-top: 12px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: var(--ux-surface-2);
+  font-size: 13px;
+  color: var(--ux-ink-2);
+  border-left: 3px solid var(--ux-accent);
+}

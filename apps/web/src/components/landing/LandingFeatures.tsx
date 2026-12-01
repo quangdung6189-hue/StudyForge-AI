@@ -32,7 +32,7 @@ export function LandingFeatures() {
           <span className="sf-eyebrow">NỀN TẢNG KHẢO THÍ THÔNG MINH</span>
           <h2 id="sf-features-heading">Tối giản trên bề mặt, chính xác ở từng chi tiết</h2>
           <p>
-            Di chuột hoặc dùng phím Tab vào từng khối tính năng bên dưới để xem cách StudyForge AI
+            Chạm, di chuột hoặc dùng phím Tab vào từng khối tính năng bên dưới để xem cách StudyForge AI
             xử lý đề thi chuẩn hóa.
           </p>
         </div>

@@ -96,7 +96,10 @@ export async function extractDocumentContent(buffer: Buffer, fileType: string, f
       if (parsed.hasImages || Object.keys(mediaMap).length > 0) warnings.push('DOCX có hình ảnh/sơ đồ; các hình ảnh đã được trích xuất để hiển thị trực tiếp.');
       if (mediaResult.ommlLatexCount > 0) warnings.push(`Đã nhận diện ${mediaResult.ommlLatexCount} công thức toán học OpenXML Math và sẵn sàng chuẩn hóa.`);
       if (result.messages.length) warnings.push('Một số định dạng DOCX cần đối chiếu bản gốc (công thức, hình hoặc bố cục đặc biệt).');
-    } catch { throw new ExtractorError('Không đọc được DOCX. Hãy lưu lại tệp đúng định dạng DOCX hoặc chuyển sang PDF.'); }
+    } catch (error) {
+      if (error instanceof ExtractorError || (error as Error)?.name === 'AbortError') throw error;
+      throw new ExtractorError('Không đọc được DOCX. Hãy lưu lại tệp đúng định dạng DOCX hoặc chuyển sang PDF.');
+    }
   } else if (/\.(png|jpe?g)$/i.test(lower) || /^image\/(png|jpeg)$/.test(fileType)) {
     if (!options.ocr) { needsOcr = true; pages = ['']; warnings.push('Ảnh cần OCR để lấy chữ.'); }
     else {
@@ -104,7 +107,10 @@ export async function extractDocumentContent(buffer: Buffer, fileType: string, f
         const mime = lower.endsWith('.png') || fileType === 'image/png' ? 'image/png' : 'image/jpeg';
         const output = await recognizePage(`data:${mime};base64,${buffer.toString('base64')}`, options.signal);
         pages = [output.text]; method = 'vision'; needsOcr = output.uncertain || !output.text.trim(); warnings.push(...output.warnings);
-      } catch { pages = ['']; needsOcr = true; warnings.push('OCR chưa hoàn tất. Hãy thử đọc lại hoặc nhập văn bản đã kiểm tra.'); }
+      } catch (error) {
+        if ((error as Error)?.name === 'AbortError') throw error;
+        pages = ['']; needsOcr = true; warnings.push('OCR chưa hoàn tất. Hãy thử đọc lại hoặc nhập văn bản đã kiểm tra.');
+      }
     }
   } else if (lower.endsWith('.txt') || fileType.startsWith('text/')) {
     let text: string;

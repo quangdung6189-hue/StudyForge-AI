@@ -386,3 +386,19 @@
 .exam-image-card img{transition:transform .45s var(--ux-spring-pop),box-shadow .3s var(--ux-ease-out)}
 .exam-math-toggle{transition:background-color .2s var(--ux-ease-color),color .2s var(--ux-ease-color),border-color .2s var(--ux-ease-color)}
 @media(prefers-reduced-motion:reduce){.exam-option-letter-btn.is-correct{animation:none}}
+@media(max-width:768px),(pointer:coarse){
+  .exam-studio input:not([type=checkbox]):not([type=radio]):not([type=file]),
+  .exam-studio select,
+  .exam-studio textarea,
+  .exam-studio .exam-options textarea,
+  .exam-studio .exam-statements textarea,
+  .exam-studio .exam-stem,
+  .exam-option-pro-input{font-size:16px!important}
+  .exam-studio button,
+  .exam-studio summary,
+  .exam-view-tabs button,
+  .exam-bottom button,
+  .exam-image-btn,
+  .exam-math-toggle{min-height:44px}
+  .exam-card-top .exam-delete{min-width:44px;min-height:44px}
+}

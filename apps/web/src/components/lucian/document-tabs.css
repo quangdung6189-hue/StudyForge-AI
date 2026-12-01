@@ -73,11 +73,6 @@
 .u039-panel-track {
   width: 100%;
   touch-action: pan-y;
-  cursor: grab;
-}
-
-.u039-panel-track:active {
-  cursor: grabbing;
 }
 
 /* Mobile swipe indicator rail (Lucian #048) */

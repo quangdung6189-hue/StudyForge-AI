@@ -40,3 +40,13 @@
 .qx-shape div { display: flex; gap: 8px; align-items: baseline; padding: 9px 12px; border-radius: 11px; background: var(--ux-surface-2); border: 1px solid var(--ux-line); font-size: 14px; }
 .qx-shape b { color: var(--ux-accent-text); min-width: 18px; }
 @media (max-width: 640px) { .qx-matrix { overflow-x: auto; } .qx-matrix input { width: 52px; } .qx-pair { flex-wrap: wrap; } }
+@media (max-width: 768px), (pointer: coarse) {
+  .qx-field textarea,
+  .qx-field input:not([type="file"]),
+  .qx-matrix input { font-size: 16px; }
+  .qx-primary,
+  .qx-seg button,
+  .qx-audio button,
+  .qx-line > button,
+  .qx-add { min-height: 44px; min-width: 44px; }
+}

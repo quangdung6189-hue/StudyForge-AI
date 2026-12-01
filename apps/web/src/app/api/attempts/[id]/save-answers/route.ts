@@ -1,21 +1,34 @@
-import { NextResponse } from 'next/server';
+import { SaveAnswersSchema } from '@studyforge/contracts';
 import { requireUser } from '@/server/auth';
 import { saveAttemptAnswers } from '@/server/data-access';
+import { apiError, invalid, ok, parseUuidParam } from '@/server/http';
+import { enforceRateLimit, rateLimitFor } from '@/server/rate-limit';
 
 export async function POST(req: Request, context: { params: Promise<{ id: string }> }) {
   try {
     const user = await requireUser();
-    const { id } = await context.params;
-    const body = await req.json();
+    const id = parseUuidParam((await context.params).id);
+    await enforceRateLimit({
+      scope: 'attempt:save',
+      key: `${user.id}:${id}`,
+      limit: Math.max(rateLimitFor('attempt') * 5, 300),
+    });
 
-    if (!body.answers || typeof body.answers !== 'object') {
-      return NextResponse.json({ error: { code: 'INVALID_INPUT', message: 'Dữ liệu câu trả lời không hợp lệ' } }, { status: 400 });
+    let raw: unknown;
+    try {
+      raw = await req.json();
+    } catch {
+      return invalid('Dữ liệu câu trả lời không hợp lệ');
     }
 
-    const result = await saveAttemptAnswers(user.id, id, body.answers);
-    return NextResponse.json(result);
-  } catch (err: any) {
-    const status = err.code === 'UNAUTHORIZED' ? 401 : err.code === 'NOT_FOUND' ? 404 : err.code === 'EXPIRED' ? 410 : err.code === 'CONFLICT' ? 409 : 500;
-    return NextResponse.json({ error: { code: err.code || 'SAVE_ERROR', message: err.message } }, { status });
+    const parsed = SaveAnswersSchema.safeParse(raw);
+    if (!parsed.success) {
+      return invalid('Dữ liệu câu trả lời không hợp lệ');
+    }
+
+    const result = await saveAttemptAnswers(user.id, id, parsed.data.answers);
+    return ok(result);
+  } catch (err) {
+    return apiError(err);
   }
 }

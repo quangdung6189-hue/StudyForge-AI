@@ -81,11 +81,19 @@ export function detectImageRefs(
         const numMatch = match[0].match(/\d+/);
         const sourceIndex = numMatch ? Number(numMatch[0]) : counter;
         const src = mediaMap ? (mediaMap[sourceIndex] || mediaMap[counter]) : undefined;
+        const colonIdx = match[0].indexOf(':');
+        const extractedDesc =
+          colonIdx !== -1
+            ? match[0]
+                .slice(colonIdx + 1)
+                .replace(/[\]\)]+$/, '')
+                .trim()
+            : '';
         refs.push({
           id: `img-${counter}`,
           position,
           placeholder: match[0],
-          description: '',
+          description: extractedDesc,
           sourceIndex,
           ...(src ? { src } : {}),
         });

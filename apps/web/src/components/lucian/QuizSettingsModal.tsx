@@ -1,8 +1,9 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useState } from 'react';
 import Link from 'next/link';
 import { useFeedback } from '@/components/ui/Feedback';
+import { Modal } from '@/components/ui/Modal';
 
 /** ISO → value for <input type="datetime-local"> in the viewer's local time. */
 const toLocalInput = (iso?: string | null) => {
@@ -35,18 +36,6 @@ export function QuizSettingsModal({ quiz, onClose, onSaved }: QuizSettingsModalP
   const [closesAt, setClosesAt] = useState(toLocalInput(quiz.deadline));
   const [maxAttempts, setMaxAttempts] = useState<string>(quiz.maxAttempts ? String(quiz.maxAttempts) : '');
   const { confirm, toast } = useFeedback();
-
-  // Escape closes the dialog (unless a save is in flight)
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !saving) {
-        event.preventDefault();
-        onClose();
-      }
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [saving, onClose]);
 
   const handleSave = async () => {
     setSaving(true);
@@ -100,14 +89,18 @@ export function QuizSettingsModal({ quiz, onClose, onSaved }: QuizSettingsModalP
   };
 
   return (
-    <div
-      className="qz-modal-backdrop"
-      onClick={(e) => {
-        if (e.target === e.currentTarget && !saving) onClose();
+    <Modal
+      open
+      onClose={() => {
+        if (!saving) onClose();
       }}
+      labelledBy="custom-modal-title"
+      closeOnBackdrop={!saving}
+      closeOnEscape={!saving}
+      showCloseButton={false}
+      className="qz-modal"
     >
-      <div className="qz-modal" role="dialog" aria-modal="true" aria-labelledby="custom-modal-title">
-        <div className="qz-modal-head">
+      <div className="qz-modal-head">
           <div>
             <h2 id="custom-modal-title">Tùy chỉnh đề thi</h2>
             <span style={{ fontSize: '12px', color: 'var(--ux-ink-3)' }}>
@@ -301,7 +294,6 @@ export function QuizSettingsModal({ quiz, onClose, onSaved }: QuizSettingsModalP
             </button>
           </div>
         </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

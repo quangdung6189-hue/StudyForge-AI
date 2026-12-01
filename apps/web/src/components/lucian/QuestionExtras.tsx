@@ -124,7 +124,14 @@ export function ManualQuestionComposer({ chunks, onAdd }: { chunks: Chunk[]; onA
 export function QuestionExtrasEditor({ question, onMeta, onEdit }: { question: FullQuestionDTO; onMeta: (u: Partial<FullQuestionDTO>) => void; onEdit: (u: Partial<FullQuestionDTO>) => void }) {
   const { toast } = useFeedback();
   const [uploading, setUploading] = useState(false);
-  const [tags, setTags] = useState((question.tags ?? []).join(', '));
+  const propTags = (question.tags ?? []).join(', ');
+  const propKey = `${question.id}:${propTags}`;
+  const [syncedKey, setSyncedKey] = useState(propKey);
+  const [tags, setTags] = useState(propTags);
+  if (syncedKey !== propKey) {
+    setSyncedKey(propKey);
+    setTags(propTags);
+  }
   const upload = async (file: File) => {
     setUploading(true);
     try {

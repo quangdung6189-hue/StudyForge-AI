@@ -101,7 +101,7 @@ export function grade(questions: FullQuestionDTO[], answers: AnswerMap): {
   const byTopic: AttemptGradedResultDTO['byTopic'] = Object.create(null);
   let score = 0;
   let totalPoints = 0;
-  const details = questions.map(q => {
+  const details = questions.map((q, index) => {
     const values = answers[q.id] ?? [];
     const credit = answerCredit(q, values);
     const correct = credit === 1;
@@ -112,8 +112,23 @@ export function grade(questions: FullQuestionDTO[], answers: AnswerMap): {
     // A non-empty text answer that missed every accepted form may still be right in other words.
     const pendingReview = (q.type === 'short' || q.type === 'fill') && !correct && values.some(v => v.trim().length > 0);
     return {
-      questionId: q.id, earnedPoints, points: q.points, correct, correctOptionIds: q.correctOptionIds, acceptedAnswers: q.acceptedAnswers, explanation: q.explanation, sourceRefs: q.sourceRefs,
-      type: q.type, difficulty: q.difficulty, ...(q.pairs?.length ? { pairs: q.pairs } : {}), ...(pendingReview ? { pendingReview: true } : {}),
+      questionId: q.id,
+      displayIndex: index + 1,
+      stem: q.stem,
+      options: q.options,
+      studentAnswer: values,
+      earnedPoints,
+      points: q.points,
+      correct,
+      isCorrect: correct,
+      correctOptionIds: q.correctOptionIds,
+      acceptedAnswers: q.acceptedAnswers,
+      explanation: q.explanation,
+      sourceRefs: q.sourceRefs,
+      type: q.type,
+      difficulty: q.difficulty,
+      ...(q.pairs?.length ? { pairs: q.pairs } : {}),
+      ...(pendingReview ? { pendingReview: true } : {}),
     };
   });
   score = Math.round(score * 1e6) / 1e6;
@@ -129,7 +144,8 @@ export function applyOverrides(details: AttemptGradedResultDTO, overrides: { que
     const o = map.get(q.questionId);
     const earnedPoints = o ? Math.max(0, Math.min(q.points, o.points)) : q.earnedPoints;
     score += earnedPoints; totalPoints += q.points;
-    return o ? { ...q, earnedPoints, correct: earnedPoints >= q.points, pendingReview: false, ...(o.feedback ? { feedback: o.feedback } : {}) } : q;
+    const isCorrect = earnedPoints >= q.points;
+    return o ? { ...q, earnedPoints, correct: isCorrect, isCorrect, pendingReview: false, ...(o.feedback ? { feedback: o.feedback } : {}) } : q;
   });
   score = Math.round(score * 1e6) / 1e6; totalPoints = Math.round(totalPoints * 1e6) / 1e6;
   return { score, totalPoints, passed: totalPoints > 0 && score / totalPoints >= 0.5, details: { ...details, questions } };

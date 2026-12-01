@@ -136,7 +136,7 @@ describe('Auth & DAL Integration Tests', () => {
       },
     });
     quizId = quiz.id;
-  });
+  }, 60000);
 
   afterAll(async () => {
     await db.$disconnect();

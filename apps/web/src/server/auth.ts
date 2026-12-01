@@ -6,7 +6,19 @@ import { db, readWithRetry } from '@studyforge/db';
 import type { UserDTO } from '@studyforge/contracts';
 
 export const SESSION_COOKIE_NAME = 'studyforge_session';
-const SESSION_TTL_MS = 14 * 24 * 60 * 60 * 1000; // 14 days
+
+export function sessionTtlMs(): number {
+  const raw = Number(process.env.SESSION_TTL_DAYS);
+  const days = Number.isFinite(raw) && raw >= 1 ? Math.min(90, Math.floor(raw)) : 7;
+  return days * 24 * 60 * 60 * 1000;
+}
+
+export function bcryptRounds(): number {
+  const raw = Number(process.env.AUTH_BCRYPT_ROUNDS);
+  const minRounds = process.env.NODE_ENV === 'production' ? 10 : 4;
+  if (!Number.isFinite(raw) || raw < 1) return 12;
+  return Math.min(14, Math.max(minRounds, Math.floor(raw)));
+}
 
 export class AuthError extends Error {
   constructor(public readonly code: 'UNAUTHORIZED' | 'FORBIDDEN' | 'INVALID_INPUT', message: string) {
@@ -22,7 +34,7 @@ export function hashToken(raw: string): string {
 export async function hashPassword(password: string): Promise<string> {
   const bytes = Buffer.byteLength(password, 'utf8');
   if (bytes > 72) throw new AuthError('INVALID_INPUT', 'Mật khẩu vượt quá giới hạn 72 bytes của thuật toán');
-  return bcrypt.hash(password, 10);
+  return bcrypt.hash(password, bcryptRounds());
 }
 
 export async function verifyPassword(password: string, hash: string | null): Promise<boolean> {
@@ -33,7 +45,7 @@ export async function verifyPassword(password: string, hash: string | null): Pro
 export async function createSession(userId: string): Promise<{ token: string; expiresAt: Date }> {
   const token = randomBytes(32).toString('hex');
   const tokenHash = hashToken(token);
-  const expiresAt = new Date(Date.now() + SESSION_TTL_MS);
+  const expiresAt = new Date(Date.now() + sessionTtlMs());
 
   await db.session.create({
     data: {

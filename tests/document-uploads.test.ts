@@ -128,6 +128,7 @@ describe('Durable private document uploads on read-only serverless hosts', () =>
   it('uploads a file above the 4.5MB platform limit in 1MB requests and streams private ranges', async () => {
     // Image OCR is disabled by the fixture gateway and falls back to needs_ocr, retaining bytes.
     const bytes = Buffer.alloc(5 * 1024 * 1024 + 13, 0x41);
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(bytes, 0);
     const doc = await upload('large.png', bytes);
     expect((await readOriginalDocument(owner, `db:${doc.id}`)).length).toBe(bytes.length);
     const response = await original(new Request('http://localhost/file', { headers: { Range: 'bytes=5-15' } }), context(doc.id));

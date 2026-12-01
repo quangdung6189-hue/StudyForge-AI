@@ -159,7 +159,7 @@ sourceRefs phải chứa chunkId có thật và quote NGUYÊN VĂN liên tục t
     const options = q.options.map(text => ({ id: randomUUID(), text }));
     const key = original?.documentAnswer;
     const keyChunk = key ? chunks.find(c => c.content.includes(key.quote)) : undefined;
-    if (key && (JSON.stringify([...q.correctIndices].sort()) !== JSON.stringify([...key.indices].sort()) || (key.acceptedAnswers.length && !q.acceptedAnswers.includes(key.acceptedAnswers[0])))) throw new AIGatewayError('INVALID_OUTPUT', 'Đáp án AI không khớp đáp án gốc trong tài liệu. Hãy kiểm tra lại.');
+    if (key && (JSON.stringify([...q.correctIndices].sort((a, b) => a - b)) !== JSON.stringify([...key.indices].sort((a, b) => a - b)) || (key.acceptedAnswers.length && !q.acceptedAnswers.includes(key.acceptedAnswers[0])))) throw new AIGatewayError('INVALID_OUTPUT', 'Đáp án AI không khớp đáp án gốc trong tài liệu. Hãy kiểm tra lại.');
     return {
       id: randomUUID(), type: q.type, stem: q.stem, options, correctOptionIds: q.correctIndices.map(i => options[i].id), acceptedAnswers: keyChunk && key ? key.acceptedAnswers : q.acceptedAnswers,
       explanation: `${q.solution.conclusion}\n\n${q.solution.reasoning.map((step, i) => `Bước ${i + 1}: ${step}`).join('\n\n')}\n\nLưu ý: ${q.solution.pitfalls}${original?.warnings?.length ? `\n\nCảnh báo từ tài liệu: ${original.warnings.join(' ')}` : ''}`,

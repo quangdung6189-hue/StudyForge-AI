@@ -41,7 +41,9 @@ export function AppHeader({ title, actionSlot }: AppHeaderProps) {
                       ? 'Lớp học & giao bài'
                       : pathname.startsWith('/history')
                         ? 'Tiến bộ học tập'
-                        : 'Bảng điều khiển';
+                        : pathname.startsWith('/settings')
+                          ? 'Cài đặt tài khoản'
+                          : 'Bảng điều khiển';
 
   const routeIcon = isCreate
     ? 'create'
@@ -59,7 +61,9 @@ export function AppHeader({ title, actionSlot }: AppHeaderProps) {
                 ? 'classes'
                 : pathname.startsWith('/history')
                   ? 'progress'
-                  : 'dashboard';
+                  : pathname.startsWith('/settings')
+                    ? 'settings'
+                    : 'dashboard';
 
   const quickAction = !actionSlot
     ? isCreate

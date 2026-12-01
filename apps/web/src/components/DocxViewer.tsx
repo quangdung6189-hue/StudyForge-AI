@@ -13,15 +13,22 @@ interface DocxViewerProps {
 
 export function DocxViewer({ url, zoom = 100, className, onError, onSuccess }: DocxViewerProps) {
   const containerRef = useRef<HTMLDivElement>(null);
+  const onErrorRef = useRef(onError);
+  const onSuccessRef = useRef(onSuccess);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    onErrorRef.current = onError;
+    onSuccessRef.current = onSuccess;
+  });
+
+  useEffect(() => {
     let cancelled = false;
-    setLoading(true);
-    setError(null);
 
     async function loadDocx() {
+      setLoading(true);
+      setError(null);
       try {
         const response = await fetch(url, { cache: 'no-store' });
         if (!response.ok) {
@@ -47,7 +54,7 @@ export function DocxViewer({ url, zoom = 100, className, onError, onSuccess }: D
 
         if (!cancelled) {
           setLoading(false);
-          onSuccess?.();
+          onSuccessRef.current?.();
         }
       } catch (err: unknown) {
         if (!cancelled) {
@@ -55,7 +62,7 @@ export function DocxViewer({ url, zoom = 100, className, onError, onSuccess }: D
           const message = err instanceof Error ? err.message : 'Không thể giải mã file Word này';
           setError(message);
           setLoading(false);
-          onError?.(err instanceof Error ? err : new Error(message));
+          onErrorRef.current?.(err instanceof Error ? err : new Error(message));
         }
       }
     }
@@ -65,7 +72,7 @@ export function DocxViewer({ url, zoom = 100, className, onError, onSuccess }: D
     return () => {
       cancelled = true;
     };
-  }, [url, onError, onSuccess]);
+  }, [url]);
 
   return (
     <div className={`docx-viewer-shell ${className ?? ''}`}>

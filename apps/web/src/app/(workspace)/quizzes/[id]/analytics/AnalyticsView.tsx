@@ -77,7 +77,7 @@ export function AnalyticsView({ data }: { data: Data }) {
 
           <section className="sf-panel">
             <div className="sf-panel-head"><h2>Phân tích từng câu</h2><small>Nhấn vào một dòng để xem phương án được chọn</small></div>
-            <div className="sf-table-wrap">
+            <div className="sf-table-wrap" tabIndex={0} role="region" aria-label="Bảng phân tích từng câu">
               <table className="sf-table">
                 <thead><tr><th>Câu</th><th>Nội dung</th><th>Dạng</th><th>Mức độ</th><th className="num">Làm đúng</th><th className="num">Độ phân biệt</th><th className="num">Bỏ trống</th><th>Nhiễu chọn nhiều</th></tr></thead>
                 <tbody>
@@ -87,7 +87,18 @@ export function AnalyticsView({ data }: { data: Data }) {
                     const wrongLetter = wrong ? String.fromCharCode(65 + q.options.findIndex(o => o.id === wrong.o.id)) : '';
                     return (
                       <Fragment key={q.id}>
-                        <tr onClick={() => setOpen(open === q.id ? null : q.id)} style={{ cursor: 'pointer' }} aria-expanded={open === q.id}>
+                        <tr
+                          tabIndex={0}
+                          onClick={() => setOpen(open === q.id ? null : q.id)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter' || e.key === ' ') {
+                              e.preventDefault();
+                              setOpen(open === q.id ? null : q.id);
+                            }
+                          }}
+                          style={{ cursor: 'pointer' }}
+                          aria-expanded={open === q.id}
+                        >
                           <td className="strong">{q.index}</td>
                           <td className="clip" title={q.stem}>{q.stem}</td>
                           <td>{TYPE_LABELS[q.type] ?? q.type}</td>
@@ -129,7 +140,7 @@ export function AnalyticsView({ data }: { data: Data }) {
 
           <section className="sf-panel">
             <div className="sf-panel-head"><h2>Bảng điểm học sinh</h2><small>{data.students.length} học sinh</small></div>
-            <div className="sf-table-wrap">
+            <div className="sf-table-wrap" tabIndex={0} role="region" aria-label="Bảng điểm học sinh">
               <table className="sf-table">
                 <thead><tr><th>Họ tên</th><th>Email</th><th className="num">Điểm</th><th className="num">%</th><th>Nộp lúc</th><th>Kết quả</th></tr></thead>
                 <tbody>

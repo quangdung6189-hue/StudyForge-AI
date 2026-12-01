@@ -1,8 +1,18 @@
 import { NextResponse } from 'next/server';
 import { AIGatewayError } from '@studyforge/ai';
+import { IdSchema } from '@studyforge/contracts';
 import { isTransientDatabaseError } from '@studyforge/db';
 
-const STATUS: Record<string, number> = { UNAUTHORIZED: 401, FORBIDDEN: 403, NOT_FOUND: 404, CONFLICT: 409, EXPIRED: 410, INVALID_INPUT: 400 };
+const STATUS: Record<string, number> = {
+  UNAUTHORIZED: 401,
+  FORBIDDEN: 403,
+  NOT_FOUND: 404,
+  CONFLICT: 409,
+  EXPIRED: 410,
+  INVALID_INPUT: 400,
+  RATE_LIMITED: 429,
+  MAIL_NOT_CONFIGURED: 503,
+};
 const DEFAULTS: Record<string, string> = {
   UNAUTHORIZED: 'Bạn cần đăng nhập.',
   FORBIDDEN: 'Bạn không có quyền thực hiện thao tác này.',
@@ -10,9 +20,19 @@ const DEFAULTS: Record<string, string> = {
   CONFLICT: 'Thao tác chưa thực hiện được.',
   EXPIRED: 'Đã hết thời hạn.',
   INVALID_INPUT: 'Dữ liệu gửi lên chưa hợp lệ.',
+  RATE_LIMITED: 'Quá nhiều yêu cầu. Vui lòng thử lại sau.',
+  MAIL_NOT_CONFIGURED: 'Dịch vụ email trên máy chủ chưa được cấu hình.',
 };
 
 export const noStore = { 'Cache-Control': 'no-store' };
+
+export function parseUuidParam(id: string, message = 'Mã định danh không hợp lệ.'): string {
+  const parsed = IdSchema.safeParse(id);
+  if (!parsed.success) {
+    throw Object.assign(new Error(message), { code: 'INVALID_INPUT' });
+  }
+  return parsed.data;
+}
 
 export function ok(data: unknown, init?: ResponseInit) {
   return NextResponse.json(data, { ...init, headers: { ...noStore, ...(init?.headers ?? {}) } });
@@ -31,7 +51,12 @@ export function apiError(error: unknown) {
   const code = (error as { code?: string }).code ?? '';
   if (STATUS[code]) {
     const message = code === 'UNAUTHORIZED' ? DEFAULTS.UNAUTHORIZED : (error as Error).message || DEFAULTS[code];
-    return NextResponse.json({ error: { code, message } }, { status: STATUS[code], headers: noStore });
+    const headers: Record<string, string> = { ...noStore };
+    if (code === 'RATE_LIMITED') {
+      const retryAfter = Math.max(1, Number((error as { retryAfter?: number }).retryAfter) || 60);
+      headers['Retry-After'] = String(retryAfter);
+    }
+    return NextResponse.json({ error: { code, message } }, { status: STATUS[code], headers });
   }
   if (isTransientDatabaseError(error)) {
     return NextResponse.json({ error: { code: 'DATABASE_UNAVAILABLE', message: 'Kết nối dữ liệu đang gián đoạn. Hãy thử lại sau vài giây.' } }, { status: 503, headers: { ...noStore, 'Retry-After': '2' } });

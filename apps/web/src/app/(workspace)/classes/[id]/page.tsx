@@ -91,7 +91,7 @@ export default function ClassDetailPage({ params }: { params: Promise<{ id: stri
         <section className="sf-panel">
           <div className="sf-panel-head"><h2>Bài được giao</h2><small>{data.assignments.filter(a => a.status !== 'done').length} bài chưa làm</small></div>
           {data.assignments.length ? (
-            <div className="sf-table-wrap">
+            <div className="sf-table-wrap" tabIndex={0} role="region" aria-label="Danh sách bài được giao">
               <table className="sf-table">
                 <thead><tr><th>Bài</th><th>Hạn nộp</th><th>Trạng thái</th><th className="num">Điểm</th><th aria-label="Thao tác" /></tr></thead>
                 <tbody>
@@ -153,7 +153,7 @@ export default function ClassDetailPage({ params }: { params: Promise<{ id: stri
       <section className="sf-panel">
         <div className="sf-panel-head"><h2>Bài đã giao</h2><small>Nhấn “Kết quả” để xem từng học sinh</small></div>
         {data.assignments.length ? (
-          <div className="sf-table-wrap">
+          <div className="sf-table-wrap" tabIndex={0} role="region" aria-label="Danh sách bài đã giao">
             <table className="sf-table">
               <thead><tr><th>Đề</th><th>Hạn nộp</th><th className="num">Đã nộp</th><th className="num">TB lớp</th><th aria-label="Thao tác" /></tr></thead>
               <tbody>
@@ -193,7 +193,7 @@ export default function ClassDetailPage({ params }: { params: Promise<{ id: stri
       <section className="sf-panel">
         <div className="sf-panel-head"><h2>Học sinh</h2><small>{data.members.length} thành viên</small></div>
         {data.members.length ? (
-          <div className="sf-table-wrap">
+          <div className="sf-table-wrap" tabIndex={0} role="region" aria-label="Danh sách học sinh">
             <table className="sf-table">
               <thead><tr><th>Họ tên</th><th>Email</th><th>Tham gia</th><th aria-label="Thao tác" /></tr></thead>
               <tbody>

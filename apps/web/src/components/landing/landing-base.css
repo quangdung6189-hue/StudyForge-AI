@@ -82,6 +82,7 @@
   display: inline-flex;
   align-items: center;
   gap: 10px;
+  min-height: 44px;
   text-decoration: none;
   color: var(--ux-ink);
   margin-right: auto;
@@ -118,7 +119,7 @@
 
 .sf-brand-name small {
   display: block;
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--ux-ink-3);
   letter-spacing: 0;
@@ -136,8 +137,12 @@
   text-decoration: none;
   font-size: 13.5px;
   font-weight: 600;
-  padding: 7px 12px;
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 12px;
   border-radius: 8px;
+  touch-action: manipulation;
   transition: color 150ms ease, background-color 150ms ease;
 }
 
@@ -166,6 +171,7 @@
   text-decoration: none;
   white-space: nowrap;
   cursor: pointer;
+  touch-action: manipulation;
   transition: background-color 150ms ease-out, border-color 150ms ease-out, color 150ms ease-out, box-shadow 150ms ease-out, transform 150ms ease-out;
 }
 
@@ -214,7 +220,7 @@
 }
 
 .sf-btn-md {
-  min-height: 42px;
+  min-height: 44px;
   padding: 0 18px;
   font-size: 14px;
 }
@@ -232,6 +238,13 @@
   .sf-nav-inner {
     padding: 10px 16px;
     gap: 10px;
+  }
+}
+
+@media (max-width: 768px) {
+  .sf-btn-sm,
+  .sf-btn-md {
+    min-height: 44px;
   }
 }
 

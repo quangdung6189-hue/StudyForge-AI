@@ -2,9 +2,10 @@
 // Ported to React / Next.js with Lucian #086 (Streaming AI Answer) and #224 (Traceable Sources)
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { usePathname } from 'next/navigation';
 import type { AssistantSource } from '@/server/assistant';
+import { MathText } from '@/components/common/MathText';
 import './assistant.css';
 import { prepareChatImage, type ChatImage } from './assistant-image';
 import { motion, useDragControls, useReducedMotion } from 'motion/react';
@@ -18,20 +19,162 @@ type Message = {
   warnings?: string[];
 };
 
-function Content({ text }: { text: string }) {
-  return text.split(/(```[\s\S]*?```)/g).map((part, index) =>
-    part.startsWith('```') ? (
-      <pre key={index}>
-        <code>{part.replace(/^```[^\n]*\n?/, '').replace(/```$/, '')}</code>
-      </pre>
-    ) : (
-      <span key={index}>{part}</span>
-    )
-  );
+const STORAGE_PREFIX = 'studyforge.assistant.v1';
+
+const FOCUSABLE_SELECTOR = [
+  'a[href]',
+  'button:not([disabled])',
+  'input:not([disabled]):not([type="hidden"])',
+  'select:not([disabled])',
+  'textarea:not([disabled])',
+  '[tabindex]:not([tabindex="-1"])',
+].join(', ');
+
+const MATH_WORD_ALLOWLIST = new Set([
+  'sin', 'cos', 'tan', 'cot', 'sec', 'csc',
+  'arcsin', 'arccos', 'arctan', 'sinh', 'cosh', 'tanh',
+  'log', 'ln', 'lg', 'exp', 'lim', 'sup', 'inf', 'max', 'min',
+  'mod', 'gcd', 'lcm', 'det', 'dim', 'ker', 'deg', 'arg',
+]);
+
+function isLikelyMathSpanAfterDigitDollar(inner: string, afterClosingChar: string): boolean {
+  if (!inner) return false;
+  if (/[0-9]/.test(afterClosingChar)) return false;
+  if (/[,;\s+\-*/=<>]$/.test(inner)) return false;
+  const stripped = inner.replace(/\\[A-Za-z]+\{[^}]*\}/g, '').replace(/\\[A-Za-z]+/g, '');
+  if (/[àáạảãâầấậẩẫăằắặẳẵèéẹẻẽêềếệểễìíịỉĩòóọỏõôồốộổỗơờớợởỡùúụủũưừứựửữỳýỵỷỹđ]/iu.test(stripped)) {
+    return false;
+  }
+  const words = stripped.match(/[A-Za-z]{2,}/g);
+  if (words && words.some((word) => !MATH_WORD_ALLOWLIST.has(word.toLowerCase()))) {
+    return false;
+  }
+  return /[+\-*/=<>^_\\]/.test(inner) || /^\d+(?:[.,]\d+)?$/.test(inner);
 }
 
-export function LucianAssistant() {
+function splitCurrencyOutsideBlockMath(
+  line: string,
+): Array<{ type: 'currency' | 'text'; value: string }> {
+  const out: Array<{ type: 'currency' | 'text'; value: string }> = [];
+  let cursor = 0;
+  let plainStart = 0;
+
+  const flushPlain = (end: number) => {
+    if (end > plainStart) {
+      out.push({ type: 'text', value: line.slice(plainStart, end) });
+    }
+  };
+
+  while (cursor < line.length) {
+    const dollarIdx = line.indexOf('$', cursor);
+    if (dollarIdx === -1) break;
+
+    if ((dollarIdx > 0 && line[dollarIdx - 1] === '\\') || line[dollarIdx + 1] === '$') {
+      cursor = dollarIdx + (line[dollarIdx + 1] === '$' ? 2 : 1);
+      continue;
+    }
+
+    const prevChar = dollarIdx > 0 ? line[dollarIdx - 1] : '';
+    const isPrecededByBoundary = dollarIdx === 0 || /[\s(["'“‘>:;,\-–—/]/.test(prevChar);
+    const afterDollar = line.slice(dollarIdx + 1);
+    const amountMatch = afterDollar.match(
+      /^(\d{1,3}(?:,\d{3})*(?:\.\d+)?|\d+(?:\.\d+)?)(?=$|[\s),.;:!?\]"'”’\-–—/])/,
+    );
+
+    if (isPrecededByBoundary && amountMatch) {
+      const closeOffset = afterDollar.indexOf('$');
+      if (closeOffset !== -1) {
+        const inner = afterDollar.slice(0, closeOffset);
+        const afterClosingChar = afterDollar[closeOffset + 1] ?? '';
+        if (isLikelyMathSpanAfterDigitDollar(inner, afterClosingChar)) {
+          cursor = dollarIdx + 1 + closeOffset + 1;
+          continue;
+        }
+      }
+      const tokenEnd = dollarIdx + 1 + amountMatch[0].length;
+      flushPlain(dollarIdx);
+      out.push({ type: 'currency', value: line.slice(dollarIdx, tokenEnd) });
+      plainStart = tokenEnd;
+      cursor = tokenEnd;
+      continue;
+    }
+
+    const closeOffset = afterDollar.indexOf('$');
+    if (closeOffset !== -1) {
+      cursor = dollarIdx + 1 + closeOffset + 1;
+    } else {
+      cursor = dollarIdx + 1;
+    }
+  }
+
+  flushPlain(line.length);
+  return out;
+}
+
+function renderInlineWithMath(text: string, keyPrefix: string) {
+  return text.split(/(`[^`\n]+`|`[^`\n]*$)/g).map((chunk, idx) => {
+    if (!chunk) return null;
+    if (chunk.startsWith('`')) {
+      const codeText =
+        chunk.endsWith('`') && chunk.length >= 2 ? chunk.slice(1, -1) : chunk.slice(1);
+      return (
+        <code key={`${keyPrefix}-code-${idx}`} className="u215-inline-code">
+          {codeText}
+        </code>
+      );
+    }
+    return chunk.split(/(\$\$[\s\S]*?\$\$)/g).map((seg, sIdx) => {
+      if (!seg) return null;
+      if (seg.startsWith('$$') && seg.endsWith('$$') && seg.length >= 4) {
+        return <MathText key={`${keyPrefix}-blk-${idx}-${sIdx}`} text={seg} inline />;
+      }
+      const lines = seg.split('\n');
+      return lines.map((line, lIdx) => (
+        <Fragment key={`${keyPrefix}-ln-${idx}-${sIdx}-${lIdx}`}>
+          {lIdx > 0 && <br />}
+          {line
+            ? splitCurrencyOutsideBlockMath(line).map((tok, tIdx) =>
+                tok.type === 'currency' ? (
+                  <span key={`${keyPrefix}-cur-${idx}-${sIdx}-${lIdx}-${tIdx}`}>{tok.value}</span>
+                ) : (
+                  <MathText
+                    key={`${keyPrefix}-math-${idx}-${sIdx}-${lIdx}-${tIdx}`}
+                    text={tok.value}
+                    inline
+                  />
+                ),
+              )
+            : null}
+        </Fragment>
+      ));
+    });
+  });
+}
+
+function Content({ text }: { text: string }) {
+  return text.split(/(```[\s\S]*?```|```[\s\S]*$)/g).map((part, index) => {
+    if (!part) return null;
+    if (part.startsWith('```')) {
+      return (
+        <pre key={index}>
+          <code>{part.replace(/^```[^\n]*\n?/, '').replace(/```$/, '')}</code>
+        </pre>
+      );
+    }
+    return <span key={index}>{renderInlineWithMath(part, String(index))}</span>;
+  });
+}
+
+export function LucianAssistant({
+  userId,
+  modelLabel,
+}: {
+  userId?: string;
+  modelLabel?: string;
+}) {
   const pathname = usePathname();
+  const storageKey = userId ? `${STORAGE_PREFIX}:${userId}` : STORAGE_PREFIX;
+
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [input, setInput] = useState('');
@@ -47,6 +190,7 @@ export function LucianAssistant() {
 
   const reducedMotion = useReducedMotion();
   const dragControls = useDragControls();
+  const dialogRef = useRef<HTMLElement>(null);
   const imageInput = useRef<HTMLInputElement>(null);
   const preparingImages = useRef(false);
   const control = useRef<AbortController | null>(null);
@@ -55,46 +199,155 @@ export function LucianAssistant() {
   const list = useRef<HTMLDivElement>(null);
   const fetched = useRef(false);
   const pending = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const copyTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const hydratedKeyRef = useRef<string | null>(null);
 
-  useEffect(() => () => {
-    control.current?.abort();
-    if (pending.current) clearTimeout(pending.current);
-  }, []);
+  useEffect(
+    () => () => {
+      control.current?.abort();
+      if (pending.current) clearTimeout(pending.current);
+      if (copyTimer.current) clearTimeout(copyTimer.current);
+    },
+    [],
+  );
+
+  // Hydrate conversation state from userId-scoped sessionStorage on mount / user switch
+  useEffect(() => {
+    let active = true;
+    const timer = window.setTimeout(() => {
+      if (!active) return;
+      try {
+        const raw = window.sessionStorage.getItem(storageKey);
+        if (raw) {
+          const parsed = JSON.parse(raw) as {
+            messages?: unknown;
+            documentId?: unknown;
+            lookup?: unknown;
+          };
+          if (Array.isArray(parsed.messages)) {
+            const validMessages = parsed.messages
+              .filter(
+                (item): item is Message =>
+                  Boolean(item) &&
+                  typeof item === 'object' &&
+                  typeof (item as Message).id === 'string' &&
+                  ((item as Message).role === 'user' || (item as Message).role === 'assistant') &&
+                  typeof (item as Message).content === 'string',
+              )
+              .slice(-12);
+            setMessages(validMessages);
+          }
+          if (typeof parsed.documentId === 'string') setDocumentId(parsed.documentId);
+          if (typeof parsed.lookup === 'boolean') setLookup(parsed.lookup);
+        }
+      } catch {
+        // Ignore corrupt sessionStorage entries
+      } finally {
+        hydratedKeyRef.current = storageKey;
+      }
+    }, 0);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [storageKey]);
+
+  // Persist committed conversation state to sessionStorage
+  useEffect(() => {
+    if (hydratedKeyRef.current !== storageKey || busy) return;
+    const storable = messages
+      .filter((m) => m.content.trim().length > 0 || (m.warnings?.length ?? 0) > 0 || (m.sources?.length ?? 0) > 0)
+      .slice(-12);
+    try {
+      window.sessionStorage.setItem(
+        storageKey,
+        JSON.stringify({ messages: storable, documentId, lookup }),
+      );
+    } catch {
+      try {
+        const stripped = storable.map((m) => {
+          const { images: _ignored, ...rest } = m;
+          return rest;
+        });
+        window.sessionStorage.setItem(
+          storageKey,
+          JSON.stringify({ messages: stripped, documentId, lookup }),
+        );
+      } catch {
+        // Ignore storage quota / privacy mode errors
+      }
+    }
+  }, [messages, documentId, lookup, busy, storageKey]);
 
   useEffect(() => {
     if (pathname.startsWith('/quizzes/take')) {
       control.current?.abort();
-      setOpen(false);
+      const t = window.setTimeout(() => setOpen(false), 0);
+      return () => window.clearTimeout(t);
     }
+    return undefined;
   }, [pathname]);
+
+  const close = useCallback(() => {
+    setOpen(false);
+    launcher.current?.focus();
+  }, []);
 
   useEffect(() => {
     if (!open) return;
-    const timer = setTimeout(
+    const timer = window.setTimeout(
       () => field.current?.focus({ preventScroll: true }),
-      matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 350
+      matchMedia('(prefers-reduced-motion: reduce)').matches ? 0 : 350,
     );
-    const escape = (event: KeyboardEvent) => {
+    const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape' && !event.defaultPrevented) {
-        setOpen(false);
-        launcher.current?.focus();
+        event.preventDefault();
+        close();
+        return;
+      }
+      if (event.key === 'Tab') {
+        const dialog = dialogRef.current;
+        if (!dialog) return;
+        const focusables = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+          (el) =>
+            !el.hasAttribute('disabled') &&
+            el.getAttribute('aria-hidden') !== 'true' &&
+            !el.closest('[hidden], [inert], [aria-hidden="true"]') &&
+            el.getClientRects().length > 0 &&
+            window.getComputedStyle(el).visibility !== 'hidden',
+        );
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        const active = document.activeElement;
+        if (event.shiftKey) {
+          if (active === first || !dialog.contains(active)) {
+            event.preventDefault();
+            last.focus();
+          }
+        } else if (active === last || !dialog.contains(active)) {
+          event.preventDefault();
+          first.focus();
+        }
       }
     };
-    document.addEventListener('keydown', escape);
+    document.addEventListener('keydown', onKeyDown);
     if (!fetched.current) {
       fetched.current = true;
       fetch('/api/documents?limit=100')
-        .then(r => (r.ok ? r.json() : Promise.reject()))
-        .then(data => setDocuments(data.items))
+        .then((r) => (r.ok ? r.json() : Promise.reject()))
+        .then((data) => {
+          if (Array.isArray(data?.items)) setDocuments(data.items);
+        })
         .catch(() => {
           fetched.current = false;
         });
     }
     return () => {
-      clearTimeout(timer);
-      document.removeEventListener('keydown', escape);
+      window.clearTimeout(timer);
+      document.removeEventListener('keydown', onKeyDown);
     };
-  }, [open]);
+  }, [open, close]);
 
   useEffect(() => {
     const node = list.current;
@@ -102,11 +355,6 @@ export function LucianAssistant() {
       node.scrollTop = node.scrollHeight;
     }
   }, [messages, busy]);
-
-  function close() {
-    setOpen(false);
-    launcher.current?.focus();
-  }
 
   async function attach(files: File[]) {
     if (busy || preparingImages.current || !files.length) return;
@@ -122,9 +370,9 @@ export function LucianAssistant() {
       for (const file of files) {
         ready.push(await prepareChatImage(file));
       }
-      setAttached(current => [...current, ...ready]);
-    } catch (error) {
-      setError((error as Error).message);
+      setAttached((current) => [...current, ...ready]);
+    } catch (err) {
+      setError((err as Error).message);
     } finally {
       preparingImages.current = false;
       setPreparing(false);
@@ -140,7 +388,7 @@ export function LucianAssistant() {
     control.current = abort;
 
     const history = [
-      ...messages.filter(m => m.content),
+      ...messages.filter((m) => m.content),
       {
         id: crypto.randomUUID(),
         role: 'user' as const,
@@ -152,14 +400,14 @@ export function LucianAssistant() {
     let imageBudget = 3;
     const wireMessages = [...history]
       .reverse()
-      .map(message => {
+      .map((message) => {
         const images = message.images?.slice(-imageBudget);
         const kept = imageBudget > 0 ? images ?? [] : [];
         imageBudget -= kept.length;
         return {
           role: message.role,
           content: message.content.slice(0, 4000),
-          ...(kept.length ? { images: kept.map(image => image.dataUrl) } : {}),
+          ...(kept.length ? { images: kept.map((image) => image.dataUrl) } : {}),
         };
       })
       .reverse();
@@ -171,17 +419,15 @@ export function LucianAssistant() {
     setBusy(true);
     setStatus('Đang kết nối AI…');
 
-    let content = '',
-      sources: AssistantSource[] = [],
-      warnings: string[] = [],
-      finished = false;
+    let content = '';
+    let sources: AssistantSource[] = [];
+    let warnings: string[] = [];
+    let finished = false;
 
     const commit = () => {
       pending.current = null;
-      setMessages(current =>
-        current.map(m =>
-          m.id === id ? { ...m, content, sources, warnings } : m
-        )
+      setMessages((current) =>
+        current.map((m) => (m.id === id ? { ...m, content, sources, warnings } : m)),
       );
     };
 
@@ -202,8 +448,12 @@ export function LucianAssistant() {
       });
 
       if (!response.ok) {
-        const data = await response.json();
-        throw new Error(data.error?.message ?? 'Chưa kết nối được trợ lý.');
+        const data = await response.json().catch(() => ({}));
+        const msg =
+          typeof data?.error?.message === 'string'
+            ? data.error.message
+            : `Chưa kết nối được trợ lý (HTTP ${response.status}).`;
+        throw new Error(msg);
       }
 
       const reader = response.body!.getReader();
@@ -264,7 +514,8 @@ export function LucianAssistant() {
       .writeText(text)
       .then(() => {
         setCopiedId(id);
-        setTimeout(() => setCopiedId(null), 2000);
+        if (copyTimer.current) clearTimeout(copyTimer.current);
+        copyTimer.current = setTimeout(() => setCopiedId(null), 2000);
       })
       .catch(() => {
         setError('Không sao chép được. Hãy chọn nội dung để chép.');
@@ -278,7 +529,7 @@ export function LucianAssistant() {
       className={`ux u215 studyforge-assistant${busy ? ' is-gen' : ''}${
         open ? ' is-open' : ''
       }`}
-      onKeyDown={event => {
+      onKeyDown={(event) => {
         if (event.key === 'Escape' && open) {
           event.preventDefault();
           close();
@@ -294,9 +545,11 @@ export function LucianAssistant() {
       />
 
       <motion.section
+        ref={dialogRef}
         className="u215-wg"
         id="studyforge-assistant"
-        role="dialog"
+        role={open ? 'dialog' : undefined}
+        aria-modal={open ? 'true' : undefined}
         aria-label="Trợ lý StudyForge AI"
         aria-hidden={!open}
         inert={!open}
@@ -314,10 +567,10 @@ export function LucianAssistant() {
           document.documentElement.style.removeProperty('--assistant-drag-progress');
           if (info.offset.y > 110 || info.velocity.y > 650) close();
         }}
-        onDragOver={event => {
+        onDragOver={(event) => {
           if (event.dataTransfer.types.includes('Files')) event.preventDefault();
         }}
-        onDrop={event => {
+        onDrop={(event) => {
           if (event.dataTransfer.files.length) {
             event.preventDefault();
             void attach(Array.from(event.dataTransfer.files));
@@ -327,8 +580,7 @@ export function LucianAssistant() {
         {/* Lucian #215 Header with Avatar Stack & Gesture Drag Zone */}
         <header
           className="u215-wh"
-          onPointerDown={event => {
-            // Only start drag if clicking outside buttons/selects
+          onPointerDown={(event) => {
             if ((event.target as HTMLElement).closest('button, select, input')) return;
             dragControls.start(event);
           }}
@@ -347,11 +599,14 @@ export function LucianAssistant() {
                 type="button"
                 className="u215-wh-btn"
                 disabled={busy || preparing || (!messages.length && !attached.length)}
-                onPointerDown={event => event.stopPropagation()}
+                onPointerDown={(event) => event.stopPropagation()}
                 onClick={() => {
                   setMessages([]);
                   setAttached([]);
                   setError('');
+                  try {
+                    window.sessionStorage.removeItem(storageKey);
+                  } catch {}
                   field.current?.focus();
                 }}
                 title="Làm mới cuộc trò chuyện"
@@ -361,21 +616,21 @@ export function LucianAssistant() {
             </div>
           </div>
           <b>Trợ lý StudyForge AI</b>
-          <small>Google Gemini 2.5 · Luôn sẵn sàng hỗ trợ</small>
+          <small>{modelLabel || 'Trợ lý học tập AI · Đối chiếu tài liệu & STEM'}</small>
         </header>
 
-        {/* Context Filters */}
+        {/* Context Filter Bar */}
         <div className="u215-ctx">
           <select
             aria-label="Tài liệu cho trợ lý"
             value={documentId}
             disabled={busy}
-            onChange={event => setDocumentId(event.target.value)}
+            onChange={(event) => setDocumentId(event.target.value)}
           >
-            <option value="">Hướng dẫn chung & Kiến thức mở rộng</option>
-            {documents.map(doc => (
+            <option value="">Hướng dẫn chung &amp; Kiến thức mở rộng</option>
+            {documents.map((doc) => (
               <option key={doc.id} value={doc.id}>
-                📄 {doc.title}
+                {doc.title}
               </option>
             ))}
           </select>
@@ -384,7 +639,7 @@ export function LucianAssistant() {
               type="checkbox"
               checked={lookup}
               disabled={busy}
-              onChange={event => setLookup(event.target.checked)}
+              onChange={(event) => setLookup(event.target.checked)}
             />
             Tra cứu Wikipedia kèm nguồn dẫn
           </label>
@@ -401,7 +656,7 @@ export function LucianAssistant() {
             </div>
           )}
 
-          {messages.map(message =>
+          {messages.map((message) =>
             message.content || message.warnings?.length ? (
               <div
                 key={message.id}
@@ -430,15 +685,18 @@ export function LucianAssistant() {
                   {busy && message.role === 'assistant' && !message.content && (
                     <span className="u086-caret" aria-hidden="true" />
                   )}
-                  {message.warnings?.map(warning => (
-                    <small key={warning} style={{ display: 'block', marginTop: 6, color: 'var(--ux-warn)' }}>
-                      ⚠️ {warning}
+                  {message.warnings?.map((warning) => (
+                    <small key={warning} className="u215-warning">
+                      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                        <path d="M12 9v4M12 17h.01M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0Z" />
+                      </svg>
+                      <span>{warning}</span>
                     </small>
                   ))}
                   {message.sources?.length ? (
                     <details className="u224-sources">
                       <summary>Nguồn tham khảo ({message.sources.length})</summary>
-                      {message.sources.map(source => (
+                      {message.sources.map((source) => (
                         <div key={source.id}>
                           <b>
                             [{source.id}]{' '}
@@ -461,12 +719,12 @@ export function LucianAssistant() {
                       type="button"
                       onClick={() => handleCopy(message.id, message.content)}
                     >
-                      {copiedId === message.id ? '✓ Đã chép' : 'Sao chép'}
+                      {copiedId === message.id ? 'Đã chép' : 'Sao chép'}
                     </button>
                   )}
                 </article>
               </div>
-            ) : null
+            ) : null,
           )}
 
           {busy && (
@@ -484,7 +742,7 @@ export function LucianAssistant() {
         {/* Lucian #215 Quick Questions */}
         {!messages.length && (
           <div className="u215-qs" role="group" aria-label="Câu hỏi gợi ý">
-            {['Hướng dẫn tạo đề', 'Cách lưu và duyệt đề', 'Ví dụ code tạo câu hỏi'].map(q => (
+            {['Hướng dẫn tạo đề', 'Cách lưu và duyệt đề', 'Ví dụ code tạo câu hỏi'].map((q) => (
               <button
                 type="button"
                 className="u215-qk"
@@ -503,8 +761,8 @@ export function LucianAssistant() {
           {busy
             ? status || 'Đang soạn câu trả lời…'
             : messages.length
-            ? 'AI có thể nhầm lẫn. Hãy kiểm chứng nội dung quan trọng.'
-            : 'Không tự lưu hội thoại khi tải lại trang.'}
+              ? 'AI có thể nhầm lẫn. Hãy kiểm chứng nội dung quan trọng.'
+              : 'Hội thoại được lưu tạm trong phiên trình duyệt này.'}
         </div>
         {error && (
           <div className="u215-error" role="alert">
@@ -522,13 +780,15 @@ export function LucianAssistant() {
                   type="button"
                   disabled={busy || preparing}
                   aria-label={`Bỏ ảnh ${image.name}`}
-                  onClick={() => setAttached(current => current.filter((_, i) => i !== index))}
+                  onClick={() => setAttached((current) => current.filter((_, i) => i !== index))}
                 >
                   ×
                 </button>
               </div>
             ))}
-            {preparing && <span style={{ fontSize: 11, color: 'var(--ux-ink-3)' }}>Đang chuẩn bị ảnh…</span>}
+            {preparing && (
+              <span style={{ fontSize: 12, color: 'var(--ux-ink-3)' }}>Đang chuẩn bị ảnh…</span>
+            )}
           </div>
         )}
 
@@ -541,7 +801,7 @@ export function LucianAssistant() {
             multiple
             hidden
             aria-label="Chọn ảnh"
-            onChange={event => {
+            onChange={(event) => {
               const files = Array.from(event.target.files ?? []);
               event.target.value = '';
               void attach(files);
@@ -567,15 +827,15 @@ export function LucianAssistant() {
             rows={1}
             maxLength={4000}
             value={input}
-            onChange={event => setInput(event.target.value)}
-            onPaste={event => {
+            onChange={(event) => setInput(event.target.value)}
+            onPaste={(event) => {
               const files = Array.from(event.clipboardData?.files ?? []);
               if (files.length) {
                 event.preventDefault();
                 void attach(files);
               }
             }}
-            onKeyDown={event => {
+            onKeyDown={(event) => {
               if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
                 event.preventDefault();
                 if (!busy) void send(input);

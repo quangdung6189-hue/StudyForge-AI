@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import { db, readWithRetry } from '@studyforge/db';
 import { LoginSchema } from '@studyforge/contracts';
 import { verifyPassword, createSession, setSessionCookie } from '@/server/auth';
-import { createHash } from 'node:crypto';
+import { enforceRateLimit, extractClientIp, rateLimitFor, RateLimitError } from '@/server/rate-limit';
 
 export const runtime = 'nodejs';
 
@@ -13,8 +13,6 @@ function errorText(error: unknown): string {
     .filter(value => typeof value === 'string' && value.length > 0)
     .join(' | ');
 }
-const LOGIN_RATE_LIMIT = 5;
-const LOGIN_WINDOW_MS = 15 * 60 * 1000;
 
 function databaseErrorCode(error: unknown): string {
   if (!error || typeof error !== 'object') return 'DATABASE_QUERY_FAILED';
@@ -28,21 +26,25 @@ function databaseErrorCode(error: unknown): string {
   return 'DATABASE_QUERY_FAILED';
 }
 
-function loginBucketId(ip: string, email: string): string {
-  return createHash('sha256').update(`login:${ip}:${email.toLowerCase()}`).digest('hex');
-}
-
 export async function POST(req: Request) {
   let phase = 'request';
   try {
     phase = 'parse_input';
-    const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
-    const body = await req.json();
+    const ip = extractClientIp(req);
+    let body: unknown;
+    try {
+      body = await req.json();
+    } catch {
+      return NextResponse.json(
+        { error: { code: 'INVALID_INPUT', message: 'Email hoặc mật khẩu không hợp lệ' } },
+        { status: 400, headers: { 'Cache-Control': 'no-store' } }
+      );
+    }
     const parsed = LoginSchema.safeParse(body);
     if (!parsed.success) {
       return NextResponse.json(
         { error: { code: 'INVALID_INPUT', message: 'Email hoặc mật khẩu không hợp lệ' } },
-        { status: 400 }
+        { status: 400, headers: { 'Cache-Control': 'no-store' } }
       );
     }
 
@@ -51,35 +53,20 @@ export async function POST(req: Request) {
     const email = parsed.data.email.trim().toLowerCase();
     const { password } = parsed.data;
 
-    // Rate limiting: best-effort, không chặn đăng nhập nếu bảng chưa sẵn sàng
     phase = 'rate_limit';
-    let rateLimited = false;
-    let retryAfter = 0;
-    try {
-      const id = loginBucketId(ip, email);
-      const windowStart = Math.floor(Date.now() / LOGIN_WINDOW_MS);
-      const bucketId = createHash('sha256').update(`${id}:${windowStart}`).digest('hex');
-      const expiresAt = new Date((windowStart + 1) * LOGIN_WINDOW_MS);
-
-      const bucket = await db.rateLimitBucket.upsert({
-        where: { id: bucketId },
-        create: { id: bucketId, count: 1, expiresAt },
-        update: { count: { increment: 1 } },
-      });
-      if (bucket.count > LOGIN_RATE_LIMIT) {
-        rateLimited = true;
-        retryAfter = Math.ceil((expiresAt.getTime() - Date.now()) / 1000);
-      }
-    } catch {
-      // Bỏ qua lỗi rate limiting (ví dụ bảng chưa migrate), vẫn cho phép đăng nhập
-    }
-
-    if (rateLimited) {
-      return NextResponse.json(
-        { error: { code: 'RATE_LIMITED', message: 'Quá nhiều lần đăng nhập thất bại. Hãy thử lại sau 15 phút.' } },
-        { status: 429, headers: { 'Retry-After': String(retryAfter) } }
-      );
-    }
+    const authLimit = rateLimitFor('auth');
+    await enforceRateLimit({
+      scope: 'auth:login:ip',
+      key: ip,
+      limit: authLimit * 3,
+      message: 'Quá nhiều lần đăng nhập thất bại. Hãy thử lại sau 15 phút.',
+    });
+    await enforceRateLimit({
+      scope: 'auth:login',
+      key: `${ip}:${email}`,
+      limit: authLimit,
+      message: 'Quá nhiều lần đăng nhập thất bại. Hãy thử lại sau 15 phút.',
+    });
 
     phase = 'find_user';
     const user = await readWithRetry(() => db.user.findUnique({
@@ -89,7 +76,7 @@ export async function POST(req: Request) {
     if (!user) {
       return NextResponse.json(
         { error: { code: 'UNAUTHORIZED', message: 'Email hoặc mật khẩu không chính xác' } },
-        { status: 401 }
+        { status: 401, headers: { 'Cache-Control': 'no-store' } }
       );
     }
 
@@ -98,7 +85,7 @@ export async function POST(req: Request) {
     if (!valid) {
       return NextResponse.json(
         { error: { code: 'UNAUTHORIZED', message: 'Email hoặc mật khẩu không chính xác' } },
-        { status: 401 }
+        { status: 401, headers: { 'Cache-Control': 'no-store' } }
       );
     }
 
@@ -124,8 +111,14 @@ export async function POST(req: Request) {
         name: user.name,
         role: user.role,
       },
-    });
+    }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
+    if (error instanceof RateLimitError) {
+      return NextResponse.json(
+        { error: { code: 'RATE_LIMITED', message: error.message } },
+        { status: 429, headers: { 'Cache-Control': 'no-store', 'Retry-After': String(error.retryAfter) } }
+      );
+    }
     const code = databaseErrorCode(error);
     console.error('[auth/login] request failed', {
       phase,
@@ -143,7 +136,7 @@ export async function POST(req: Request) {
           : { code: 'AUTH_DATABASE_QUERY_FAILED', message: `Không đọc được cơ sở dữ liệu tại bước ${phase}. Mở /api/health để kiểm tra production.` };
     return NextResponse.json(
       { error: response },
-      { status: code === 'P2021' || code === 'P2022' || code === 'AUTH_SCHEMA_MISSING' || code === 'DATABASE_CONFIG_MISSING' ? 503 : 500 }
+      { status: code === 'P2021' || code === 'P2022' || code === 'AUTH_SCHEMA_MISSING' || code === 'DATABASE_CONFIG_MISSING' ? 503 : 500, headers: { 'Cache-Control': 'no-store' } }
     );
   }
 }

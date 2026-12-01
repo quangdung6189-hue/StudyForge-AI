@@ -8,6 +8,7 @@ export type ExtractedMedia = {
   mimeType: string;
   dataUrl: string;
   rId?: string;
+  caption?: string;
 };
 
 export type DocxMediaResult = {
@@ -123,6 +124,14 @@ export async function extractDocxMediaAndMath(buffer: Buffer): Promise<DocxMedia
         const normalizedPath = targetPath.startsWith('media/') ? `word/${targetPath}` : targetPath.startsWith('word/') ? targetPath : `word/media/${targetPath.split('/').pop()}`;
         const file = zip.file(normalizedPath) || zip.file(`word/${targetPath}`) || zip.file(targetPath);
         if (file) {
+          const docPr = Array.from(container.getElementsByTagName('wp:docPr'))[0];
+          const shape = Array.from(container.getElementsByTagName('v:shape'))[0];
+          const rawCaption =
+            docPr?.getAttribute('descr') ||
+            docPr?.getAttribute('title') ||
+            shape?.getAttribute('alt') ||
+            '';
+          const caption = rawCaption.trim() || undefined;
           const bytes = await file.async('uint8array');
           const base64 = Buffer.from(bytes).toString('base64');
           const dataUrl = `data:${mime};base64,${base64}`;
@@ -132,6 +141,7 @@ export async function extractDocxMediaAndMath(buffer: Buffer): Promise<DocxMedia
             mimeType: mime,
             dataUrl,
             rId,
+            ...(caption ? { caption } : {}),
           };
           images.push(extracted);
           mediaMap[imageCounter] = dataUrl;

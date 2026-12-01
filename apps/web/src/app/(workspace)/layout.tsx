@@ -24,7 +24,7 @@ export default async function WorkspaceLayout({ children }: { children: React.Re
           <WorkspaceMotionShell>{children}</WorkspaceMotionShell>
         </main>
       </div>
-      <LucianAssistant />
+      <LucianAssistant userId={user.id} />
     </div>
   );
 }

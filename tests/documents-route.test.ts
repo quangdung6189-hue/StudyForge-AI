@@ -54,34 +54,45 @@ describe('Document listing failure handling', () => {
   });
 });
 
+const DOC_UUID = '00000000-0000-4000-8000-000000000001';
+
 describe('DELETE /api/documents/[id]', () => {
   it('blocks guest access', async () => {
     fixture.requireUser.mockRejectedValue({ code: 'UNAUTHORIZED' });
-    const response = await DELETE(new Request('http://localhost/api/documents/doc-1', { method: 'DELETE' }), {
-      params: Promise.resolve({ id: 'doc-1' }),
+    const response = await DELETE(new Request(`http://localhost/api/documents/${DOC_UUID}`, { method: 'DELETE' }), {
+      params: Promise.resolve({ id: DOC_UUID }),
     });
     expect(response.status).toBe(401);
     expect(fixture.deleteOwnedDocument).not.toHaveBeenCalled();
   });
 
+  it('rejects non-UUID document id with 400 INVALID_INPUT', async () => {
+    const response = await DELETE(new Request('http://localhost/api/documents/not-a-uuid', { method: 'DELETE' }), {
+      params: Promise.resolve({ id: 'not-a-uuid' }),
+    });
+    expect(response.status).toBe(400);
+    expect((await response.json()).error.code).toBe('INVALID_INPUT');
+    expect(fixture.deleteOwnedDocument).not.toHaveBeenCalled();
+  });
+
   it('deletes owned document successfully', async () => {
-    fixture.deleteOwnedDocument.mockResolvedValue({ id: 'doc-1', success: true });
-    const response = await DELETE(new Request('http://localhost/api/documents/doc-1', { method: 'DELETE' }), {
-      params: Promise.resolve({ id: 'doc-1' }),
+    fixture.deleteOwnedDocument.mockResolvedValue({ id: DOC_UUID, success: true });
+    const response = await DELETE(new Request(`http://localhost/api/documents/${DOC_UUID}`, { method: 'DELETE' }), {
+      params: Promise.resolve({ id: DOC_UUID }),
     });
     expect(response.status).toBe(200);
     const body = await response.json();
-    expect(body).toEqual({ id: 'doc-1', success: true });
-    expect(fixture.deleteOwnedDocument).toHaveBeenCalledWith('owner', 'doc-1');
+    expect(body).toEqual({ id: DOC_UUID, success: true });
+    expect(fixture.deleteOwnedDocument).toHaveBeenCalledWith('owner', DOC_UUID);
   });
 
   it('returns conflict status when document has student attempts', async () => {
     const conflictErr = new Error('Tài liệu này đã được dùng để tạo đề thi có học sinh làm bài.');
-    (conflictErr as any).code = 'CONFLICT';
+    (conflictErr as { code?: string }).code = 'CONFLICT';
     fixture.deleteOwnedDocument.mockRejectedValue(conflictErr);
 
-    const response = await DELETE(new Request('http://localhost/api/documents/doc-1', { method: 'DELETE' }), {
-      params: Promise.resolve({ id: 'doc-1' }),
+    const response = await DELETE(new Request(`http://localhost/api/documents/${DOC_UUID}`, { method: 'DELETE' }), {
+      params: Promise.resolve({ id: DOC_UUID }),
     });
     expect(response.status).toBe(409);
     const body = await response.json();

@@ -68,6 +68,16 @@ export async function prepareExamQuestions(ownerId: string, id: string, revision
     const snapshotId = examId(`${id}:source-revision:${revision}`);
     let snapshot = await tx.document.findFirst({ where: { id: snapshotId, ownerId }, include: { chunks: true } });
     if (!snapshot) snapshot = await tx.document.create({ data: { id: snapshotId, ownerId, title: doc.title, fileType: 'text/plain', size: doc.size, storageKey: `editor-source:${snapshotId}`, status: 'ready', rawText: doc.rawText, chunks: { create: chunkText(doc.rawText ?? '') } }, include: { chunks: true } });
+    // GC stale unreferenced editor-source snapshots older than 1 hour for this owner.
+    await tx.document.deleteMany({
+      where: {
+        ownerId,
+        id: { not: snapshot.id },
+        storageKey: { startsWith: 'editor-source:' },
+        banks: { none: {} },
+        updatedAt: { lt: new Date(Date.now() - 3_600_000) },
+      },
+    });
     const sourceId = (doc.original?.metadata as Metadata | null)?.editorDraft?.sourceDocumentId;
     const source = sourceId ? await tx.document.findFirst({ where: { id: sourceId, ownerId }, select: { rawText: true } }) : null;
     const sourceQuestions = parseExamCode(source?.rawText ?? '').questions;
