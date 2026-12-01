@@ -83,6 +83,17 @@ export function ExamSecurityGuard({
     toastRef.current = toast;
   }, [toast]);
 
+  useEffect(() => {
+    if (isLocked && isFullscreen) {
+      document.body.setAttribute('data-exam-fullscreen', 'true');
+    } else {
+      document.body.removeAttribute('data-exam-fullscreen');
+    }
+    return () => {
+      document.body.removeAttribute('data-exam-fullscreen');
+    };
+  }, [isLocked, isFullscreen]);
+
   // Live minute clock for watermark (client-only interval callback to avoid SSR mismatch)
   useEffect(() => {
     if (!isLocked) return;

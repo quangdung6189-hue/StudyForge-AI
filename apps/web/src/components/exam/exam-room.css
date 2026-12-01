@@ -26,6 +26,29 @@
   height: 0;
 }
 
+/* ---------- Pure Fullscreen Exam Mode (Hides all outer chrome) ---------- */
+body[data-exam-fullscreen="true"] .u040,
+body[data-exam-fullscreen="true"] .u041-mob,
+body[data-exam-fullscreen="true"] .app-header,
+body[data-exam-fullscreen="true"] .vt-header,
+body[data-exam-fullscreen="true"] .vt-footer,
+body[data-exam-fullscreen="true"] [data-lucian-assistant] {
+  display: none !important;
+}
+
+body[data-exam-fullscreen="true"] .app-main,
+body[data-exam-fullscreen="true"] .vt-main {
+  width: 100% !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+  padding: 20px 28px !important;
+}
+
+body[data-exam-fullscreen="true"] .exam-room {
+  max-width: 1280px;
+  margin: 0 auto;
+}
+
 /* ---------- Public Standalone Shell (/vao-thi) ---------- */
 .vt-shell {
   position: relative;
