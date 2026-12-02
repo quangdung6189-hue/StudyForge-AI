@@ -63,4 +63,14 @@ describe('9Router AI gateway', () => {
     expect(body.model).toBe(config.generateModel);
     expect(body.messages[1].content[1]).toEqual({ type: 'image_url', image_url: { url: 'data:image/png;base64,test-fixture' } });
   });
+  it('retries streamText once when the upstream socket drops before headers or returns 503', async () => {
+    const fetchMock = vi.fn()
+      .mockRejectedValueOnce(new TypeError('fetch failed'))
+      .mockResolvedValueOnce(new Response('data: {"choices":[{"delta":{"content":"OK"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'));
+    vi.stubGlobal('fetch', fetchMock);
+    const out: string[] = [];
+    for await (const text of new AIGateway(config).streamText({ system: 'Help', messages: [{ role: 'user', content: 'Hi' }] })) out.push(text);
+    expect(out.join('')).toBe('OK');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
 });

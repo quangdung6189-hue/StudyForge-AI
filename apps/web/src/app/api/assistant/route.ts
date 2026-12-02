@@ -2,7 +2,7 @@ import { createHash } from 'node:crypto';
 import { db } from '@studyforge/db';
 import { gatewayFromEnv, AIGatewayError } from '@studyforge/ai';
 import { requireUser } from '@/server/auth';
-import { AssistantInput, assistantContext } from '@/server/assistant';
+import { AssistantInput, assistantContext, createAssistantRedactor } from '@/server/assistant';
 export const maxDuration = 90;
 
 export async function POST(req: Request) {
@@ -26,7 +26,13 @@ export async function POST(req: Request) {
           const context = await assistantContext(user.id, input.data, signal);
           emit({ event: 'sources', sources: context.sources, warnings: context.warnings });
           emit({ event: 'status', message: 'Đang trả lời…' });
-          for await (const text of gateway.streamText({ system: context.system, messages: input.data.messages, signal })) emit({ event: 'delta', text });
+          const redactor = createAssistantRedactor();
+          for await (const text of gateway.streamText({ system: context.system, messages: input.data.messages, signal })) {
+            const safe = redactor.push(text);
+            if (safe) emit({ event: 'delta', text: safe });
+          }
+          const tail = redactor.flush();
+          if (tail) emit({ event: 'delta', text: tail });
           emit({ event: 'done' });
         } catch(error) { emit({ event: 'error', message: (error as { code?: string }).code === 'NOT_FOUND' ? 'Không tìm thấy tài liệu của bạn.' : error instanceof AIGatewayError ? error.message : 'Chưa hoàn tất câu trả lời. Hãy thử lại.' }); }
         finally { if (open) { open = false; controller.close(); } }

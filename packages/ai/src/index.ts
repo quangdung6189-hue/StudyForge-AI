@@ -15,16 +15,40 @@ export class AIGateway {
   /** Stream real provider text; buffer incomplete SSE frames, including split UTF-8. */
   async *streamText(input: { system: string; messages: { role: 'user' | 'assistant'; content: string; images?: string[] }[]; signal?: AbortSignal }): AsyncGenerator<string> {
     const timeout = AbortSignal.timeout(60000), signal = input.signal ? AbortSignal.any([input.signal, timeout]) : timeout;
-    let response: Response;
-    try {
-      response = await fetch(`${this.config.baseUrl.replace(/\/+$/, '')}/chat/completions`, { method: 'POST', redirect: 'error', cache: 'no-store', signal,
-        headers: { Authorization: `Bearer ${this.config.apiKey}`, 'Content-Type': 'application/json' },
-        body: JSON.stringify({ model: this.config.generateModel, stream: true, max_tokens: 1400, messages: [{ role: 'system', content: input.system }, ...input.messages.map(message => ({ role: message.role, content: message.images?.length ? [{ type: 'text', text: message.content }, ...message.images.map(url => ({ type: 'image_url', image_url: { url } }))] : message.content }))] }),
-      });
-    } catch { throw new AIGatewayError(timeout.aborted ? 'TIMEOUT' : 'UPSTREAM', 'Không kết nối được AI. Hãy thử lại.'); }
-    if (!response.ok || !response.body) {
+    const url = `${this.config.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+    const body = JSON.stringify({ model: this.config.generateModel, stream: true, max_tokens: 1400, messages: [{ role: 'system', content: input.system }, ...input.messages.map(message => ({ role: message.role, content: message.images?.length ? [{ type: 'text', text: message.content }, ...message.images.map(url => ({ type: 'image_url', image_url: { url } }))] : message.content }))] });
+    let response!: Response;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        response = await fetch(url, {
+          method: 'POST', redirect: 'error', cache: 'no-store', signal,
+          headers: { Authorization: `Bearer ${this.config.apiKey}`, 'Content-Type': 'application/json' },
+          body,
+        });
+      } catch (err) {
+        const cause = (err as { cause?: { code?: string; message?: string } })?.cause;
+        console.error('[ai/streamText] fetch error', {
+          attempt,
+          name: err instanceof Error ? err.name : typeof err,
+          causeCode: cause?.code,
+          inputAborted: Boolean(input.signal?.aborted),
+          timeoutAborted: timeout.aborted,
+        });
+        if (attempt === 2 || timeout.aborted || input.signal?.aborted) {
+          throw new AIGatewayError(timeout.aborted ? 'TIMEOUT' : 'UPSTREAM', 'Không kết nối được AI. Hãy thử lại.');
+        }
+        await sleepWithAbort(300, signal).catch(() => { throw new AIGatewayError(timeout.aborted ? 'TIMEOUT' : 'UPSTREAM', 'Không kết nối được AI. Hãy thử lại.'); });
+        continue;
+      }
+      if (response.ok && response.body) break;
+      if (attempt === 1 && (response.status === 429 || response.status === 502 || response.status === 503)) {
+        await response.body?.cancel().catch(() => {});
+        await sleepWithAbort(400, signal).catch(() => { throw new AIGatewayError('UPSTREAM', 'AI đang bận. Hãy thử lại sau.'); });
+        continue;
+      }
       throw new AIGatewayError('UPSTREAM', 'AI đang bận. Hãy thử lại sau.');
     }
+    if (!response.body) throw new AIGatewayError('UPSTREAM', 'AI đang bận. Hãy thử lại sau.');
     const reader = response.body.getReader(), decoder = new TextDecoder();
     let buffer = '', output = 0, finished = false;
     const parse = (frame: string) => {

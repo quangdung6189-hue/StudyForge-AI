@@ -235,10 +235,12 @@ const MessageRow = memo(function MessageRow({
             ))}
           </div>
         )}
-        <Content text={message.content} />
-        {busy && message.role === 'assistant' && !message.content && (
-          <span className="u086-caret" aria-hidden="true" />
-        )}
+        <div className="u215-b-body">
+          <Content text={message.content} />
+          {busy && message.role === 'assistant' && !message.content && (
+            <span className="u086-caret" aria-hidden="true" />
+          )}
+        </div>
         {message.warnings?.map((warning) => (
           <small key={warning} className="u215-warning">
             <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -268,13 +270,15 @@ const MessageRow = memo(function MessageRow({
           </details>
         ) : null}
         {message.role === 'assistant' && message.content && (
-          <button
-            className="u215-copy-btn"
-            type="button"
-            onClick={() => onCopy(message.id, message.content)}
-          >
-            {copied ? 'Đã chép' : 'Sao chép'}
-          </button>
+          <div className="u215-b-foot">
+            <button
+              className="u215-copy-btn"
+              type="button"
+              onClick={() => onCopy(message.id, message.content)}
+            >
+              {copied ? 'Đã chép' : 'Sao chép'}
+            </button>
+          </div>
         )}
       </article>
     </div>
@@ -828,7 +832,7 @@ export function LucianAssistant({
             {/* Lucian #215 Quick Questions */}
             {!messages.length && (
               <div className="u215-qs" role="group" aria-label="Câu hỏi gợi ý">
-                {['Hướng dẫn tạo đề', 'Cách lưu và duyệt đề', 'Ví dụ code tạo câu hỏi'].map((q) => (
+                {['Hướng dẫn tạo đề', 'Cách lưu và duyệt đề', 'Cú pháp code tạo đề thi'].map((q) => (
                   <button
                     type="button"
                     className="u215-qk"
