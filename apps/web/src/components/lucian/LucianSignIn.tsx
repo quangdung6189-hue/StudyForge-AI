@@ -512,11 +512,6 @@ export function LucianSignIn({
                 {googleError}
               </div>
             )}
-            {currentEmail && (
-              <p className="u062-current-account">
-                Tài khoản hiện tại: <strong>{currentEmail}</strong>
-              </p>
-            )}
             {statusMsg && (
               <div className="u062-status-box" role="status">
                 {statusMsg}
@@ -547,14 +542,6 @@ export function LucianSignIn({
                       </span>
                       <span>{googleBusy ? 'Đang kết nối Google…' : 'Tiếp tục với Google'}</span>
                     </a>
-                    {linkGoogle && (
-                      <a className="u062-google" href="/api/auth/google?intent=link">
-                        <span className="u401-ic" aria-hidden="true">
-                          <GoogleMark />
-                        </span>
-                        <span>Liên kết Google với tài khoản hiện tại</span>
-                      </a>
-                    )}
                   </>
                 ) : (
                   <>
