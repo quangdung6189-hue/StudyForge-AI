@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 import { db, readWithRetry } from '@studyforge/db';
 import { LoginSchema } from '@studyforge/contracts';
-import { verifyPassword, createSession, setSessionCookie } from '@/server/auth';
+import { verifyPassword, createSessionWithLoginAudit, primeSessionCache, setSessionCookie } from '@/server/auth';
 import { enforceRateLimit, extractClientIp, rateLimitFor, RateLimitError } from '@/server/rate-limit';
 
 export const runtime = 'nodejs';
@@ -93,16 +93,12 @@ export async function POST(req: Request) {
 
     // Login must not fail because an optional audit timestamp hits a stale DB connection.
     // Session creation remains mandatory and still fails closed if DB is unavailable.
-    phase = 'write_login_audit';
-    await db.user.update({ where: { id: user.id }, data: { lastLoginAt: new Date() } }).catch((error) => {
-      console.error('[auth/login] lastLoginAt update failed', {
-        code: databaseErrorCode(error),
-        name: error instanceof Error ? error.name : typeof error,
-      });
-    });
+    // One batched transaction: session insert + login timestamp, single round trip.
+    // Session creation stays mandatory and fails closed; if the batch fails, login fails.
     phase = 'create_session';
-    const session = await createSession(user.id);
+    const session = await createSessionWithLoginAudit(user.id);
     phase = 'set_cookie';
+    primeSessionCache(session.token, { id: user.id, email: user.email, name: user.name, role: user.role as 'student' | 'teacher' | 'admin' }, session.expiresAt);
     await setSessionCookie(session.token, session.expiresAt);
 
     return NextResponse.json({

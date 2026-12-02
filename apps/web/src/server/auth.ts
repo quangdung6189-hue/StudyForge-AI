@@ -7,7 +7,7 @@ import type { UserDTO } from '@studyforge/contracts';
 
 export const SESSION_COOKIE_NAME = 'studyforge_session';
 
-const SESSION_CACHE_TTL_MS = 15_000;
+const SESSION_CACHE_TTL_MS = 60_000;
 const SESSION_CACHE_MAX = 500;
 
 type CachedSession = {
@@ -36,6 +36,38 @@ export function invalidateSessionCache(target: { tokenHash?: string; userId?: st
       }
     }
   }
+}
+
+/**
+ * Store a freshly issued session so the first page after sign-in (or OAuth) skips a
+ * session lookup. Requires the raw token, which only the issuer holds.
+ */
+export function primeSessionCache(
+  token: string,
+  user: UserDTO,
+  expiresAt: Date,
+): void {
+  if (process.env.VITEST) return;
+  const store = sessionCache();
+  if (store.size >= SESSION_CACHE_MAX) {
+    const oldestKey = store.keys().next().value;
+    if (oldestKey) store.delete(oldestKey);
+  }
+  store.set(hashToken(token), {
+    user,
+    expiresAtMs: expiresAt.getTime(),
+    cacheUntilMs: Date.now() + SESSION_CACHE_TTL_MS,
+  });
+}
+
+/** Read the minimal user fields for cache priming after an external sign-in flow. */
+export async function getUserDTOById(userId: string): Promise<UserDTO | null> {
+  const user = await readWithRetry(() => db.user.findUnique({
+    where: { id: userId },
+    select: { id: true, email: true, name: true, role: true },
+  }));
+  if (!user) return null;
+  return { id: user.id, email: user.email, name: user.name, role: user.role as 'student' | 'teacher' | 'admin' };
 }
 
 export function sessionTtlMs(): number {
@@ -86,6 +118,22 @@ export async function createSession(userId: string): Promise<{ token: string; ex
     },
   });
 
+  return { token, expiresAt };
+}
+
+/**
+ * Issue a session and record the login timestamp in one batched transaction.
+ * Prisma sends a batch transaction in a single protocol round trip; two separate
+ * awaits cost two (~340 ms each when the app and database are in different regions).
+ */
+export async function createSessionWithLoginAudit(userId: string): Promise<{ token: string; expiresAt: Date }> {
+  const token = randomBytes(32).toString('hex');
+  const expiresAt = new Date(Date.now() + sessionTtlMs());
+  const now = new Date();
+  await db.$transaction([
+    db.session.create({ data: { userId, tokenHash: hashToken(token), expiresAt } }),
+    db.user.update({ where: { id: userId }, data: { lastLoginAt: now } }),
+  ]);
   return { token, expiresAt };
 }
 

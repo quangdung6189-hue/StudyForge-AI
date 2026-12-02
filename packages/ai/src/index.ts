@@ -16,7 +16,7 @@ export class AIGateway {
   async *streamText(input: { system: string; messages: { role: 'user' | 'assistant'; content: string; images?: string[] }[]; signal?: AbortSignal }): AsyncGenerator<string> {
     const timeout = AbortSignal.timeout(60000), signal = input.signal ? AbortSignal.any([input.signal, timeout]) : timeout;
     const url = `${this.config.baseUrl.replace(/\/+$/, '')}/chat/completions`;
-    const body = JSON.stringify({ model: this.config.generateModel, stream: true, max_tokens: 1400, messages: [{ role: 'system', content: input.system }, ...input.messages.map(message => ({ role: message.role, content: message.images?.length ? [{ type: 'text', text: message.content }, ...message.images.map(url => ({ type: 'image_url', image_url: { url } }))] : message.content }))] });
+    const body = JSON.stringify({ model: this.config.generateModel, stream: true, max_tokens: 900, messages: [{ role: 'system', content: input.system }, ...input.messages.map(message => ({ role: message.role, content: message.images?.length ? [{ type: 'text', text: message.content }, ...message.images.map(url => ({ type: 'image_url', image_url: { url } }))] : message.content }))] });
     let response!: Response;
     for (let attempt = 1; attempt <= 2; attempt++) {
       try {
