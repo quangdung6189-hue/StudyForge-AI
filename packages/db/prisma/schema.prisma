@@ -175,6 +175,8 @@ model Question {
   reviewed         Boolean  @default(false)
   // matching: [{ leftId, rightId }] over this question's options
   pairs            Json?
+  // grouped true/false statements; null keeps legacy one-statement questions compatible
+  booleanStatements Json?
   audioAssetId     String?
   // Teacher rubric for AI-assisted grading of short/fill answers
   rubric           String?

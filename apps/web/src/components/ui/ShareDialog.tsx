@@ -29,7 +29,7 @@ export function ShareDialog({ code, title, onClose }: { code: string; title: str
   const closeRef = useRef<HTMLButtonElement>(null);
   const qrWrap = useRef<HTMLDivElement>(null);
 
-  const link = origin ? `${origin}/quizzes/take?code=${encodeURIComponent(code)}` : '';
+  const link = origin ? `${origin}/vao-thi?code=${encodeURIComponent(code)}` : '';
   const copy = async (text: string, what: string) => {
     try { await navigator.clipboard.writeText(text); toast(`Đã sao chép ${what}.`, 'success'); }
     catch { toast('Trình duyệt chặn sao chép — hãy chọn và sao chép thủ công.', 'danger'); }
@@ -68,7 +68,7 @@ export function ShareDialog({ code, title, onClose }: { code: string; title: str
             <input readOnly value={link} aria-label="Đường dẫn vào phòng thi" onFocus={e => e.currentTarget.select()} />
             <button type="button" onClick={() => void copy(link, 'đường dẫn')}>Sao chép</button>
           </div>
-          <p>Học sinh quét QR bằng camera điện thoại, đăng nhập rồi vào thẳng phòng thi.</p>
+          <p>Học sinh quét QR hoặc mở đường dẫn, mã phòng được điền sẵn; có thể vào thi không cần tài khoản.</p>
           <div className="sf-share-actions">
             <button type="button" onClick={download}>Tải ảnh QR</button>
             {typeof navigator !== 'undefined' && 'share' in navigator && (

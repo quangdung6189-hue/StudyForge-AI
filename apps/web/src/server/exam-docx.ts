@@ -65,8 +65,13 @@ export async function buildExamDocx(quiz: Quiz, versions: number, includeKey: bo
         item.options.forEach((o, i) => body.push(para([{ text: `${L(i)}. `, bold: true }, { text: o.text }], { indent: 360, spaceAfter: 40 })));
         key.push(`Câu ${index + 1}: ${item.options.map((o, i) => (q.correctOptionIds.includes(o.id) ? L(i) : '')).filter(Boolean).join(', ')}`);
       } else if (q.type === 'boolean') {
-        body.push(para('☐ Đúng        ☐ Sai', { indent: 360 }));
-        key.push(`Câu ${index + 1}: ${q.options.find(o => q.correctOptionIds.includes(o.id))?.text ?? ''}`);
+        if (q.booleanStatements?.length) {
+          q.booleanStatements.forEach(statement => body.push(para(`${statement.letter}) ${statement.text}     ☐ Đúng     ☐ Sai`, { indent: 360 })));
+          key.push(`Câu ${index + 1}: ${q.booleanStatements.map(statement => `${statement.letter}-${statement.correctOptionId === statement.trueOptionId ? 'Đ' : 'S'}`).join(', ')}`);
+        } else {
+          body.push(para('☐ Đúng        ☐ Sai', { indent: 360 }));
+          key.push(`Câu ${index + 1}: ${q.options.find(o => q.correctOptionIds.includes(o.id))?.text ?? ''}`);
+        }
       } else if (q.type === 'ordering') {
         body.push(para([{ text: 'Sắp xếp các mục sau theo thứ tự đúng:', italic: true }], { indent: 360, spaceAfter: 40 }));
         item.options.forEach((o, i) => body.push(para([{ text: `${L(i)}. `, bold: true }, { text: o.text }], { indent: 360, spaceAfter: 40 })));

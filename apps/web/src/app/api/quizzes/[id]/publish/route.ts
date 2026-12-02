@@ -30,7 +30,7 @@ export async function POST(req: Request, context: { params: Promise<{ id: string
     });
 
     const origin = new URL(req.url).origin;
-    const shareUrl = `${origin}/quizzes/take?code=${result.shareCode}`;
+    const shareUrl = `${origin}/vao-thi?code=${result.shareCode}`;
 
     return NextResponse.json({
       success: true,

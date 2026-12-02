@@ -27,6 +27,7 @@ export function answerText(q: FullQuestionDTO): string {
     const byId = new Map(q.options.map(o => [o.id, o.text]));
     return (q.pairs ?? []).map(p => `${byId.get(p.leftId)} → ${byId.get(p.rightId)}`).join('\n');
   }
+  if (q.type === 'boolean' && q.booleanStatements?.length) return q.booleanStatements.map(statement => `${statement.letter}) ${statement.correctOptionId === statement.trueOptionId ? 'Đúng' : 'Sai'}`).join('\n');
   return q.options.map((o, i) => (q.correctOptionIds.includes(o.id) ? `${q.type === 'boolean' ? '' : `${letter(i)}. `}${o.text}` : null)).filter(Boolean).join('\n');
 }
 

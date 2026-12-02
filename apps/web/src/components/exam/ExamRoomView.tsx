@@ -21,6 +21,7 @@ import { ExamResultReview } from '@/components/exam/ExamResultReview';
 import { ExamSecurityGuard } from '@/components/exam/ExamSecurityGuard';
 import {
   MatchingInput,
+  BooleanStatementsInput,
   OrderingInput,
   PracticeFeedback,
   QuestionAudio,
@@ -600,7 +601,8 @@ export function ExamRoomView({ mode }: ExamRoomViewProps) {
         q.type === 'fill' ||
         q.type === 'short' ||
         q.type === 'ordering' ||
-        q.type === 'matching'
+        q.type === 'matching' ||
+        Boolean(q.booleanStatements?.length)
       ) {
         return;
       }
@@ -1358,7 +1360,14 @@ export function ExamRoomView({ mode }: ExamRoomViewProps) {
               </div>
             )}
 
-            {currentQ.type === 'ordering' ? (
+            {currentQ.type === 'boolean' && currentQ.booleanStatements?.length ? (
+              <BooleanStatementsInput
+                statements={currentQ.booleanStatements}
+                value={selectedOptions}
+                onChange={(values) => setAnswer(currentQ.id, values)}
+                locked={Boolean(feedback)}
+              />
+            ) : currentQ.type === 'ordering' ? (
               <OrderingInput
                 options={currentQ.options}
                 value={answers[currentQ.id]}

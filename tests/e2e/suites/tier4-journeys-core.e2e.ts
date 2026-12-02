@@ -534,10 +534,9 @@ const cases: E2ECase[] = [
         { viewport: 'desktop', user: reg.client },
         async ({ page, tracker }) => {
           await page.goto('/sign-in', { waitUntil: 'domcontentloaded' });
-          await page.locator('.u062-current-account').waitFor({ state: 'visible', timeout: 15_000 });
-          const currentText = await page.locator('.u062-current-account').innerText();
-          assert.ok(currentText.includes(reg.user.email));
-
+          // Dòng "Tài khoản hiện tại" đã bỏ; đã đăng nhập vào /sign-in vẫn thấy form + nút Google + "Trở lại bảng điều khiển"
+          await page.locator('.u062-pane').waitFor({ state: 'visible', timeout: 15_000 });
+          assert.ok(await page.locator('form.u062-pane, .u062-pane form').isVisible());
           await page.getByRole('link', { name: 'Trở lại bảng điều khiển' }).click();
           await page.waitForURL(url => url.pathname === '/dashboard', { timeout: 15_000 });
           await ctx.browser.assertNoHorizontalOverflow(page);

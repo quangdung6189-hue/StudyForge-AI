@@ -37,6 +37,13 @@ export async function cachedGeneration(key: string, chunks: { id: string; conten
 export function freshQuestionIdentities(questions: FullQuestionDTO[]): FullQuestionDTO[] {
   return questions.map(q => {
     const ids = new Map(q.options.map(option => [option.id, randomUUID()]));
-    return { ...q, id: randomUUID(), reviewed: false, options: q.options.map(option => ({ ...option, id: ids.get(option.id)! })), correctOptionIds: q.correctOptionIds.map(id => ids.get(id)!) };
+    return {
+      ...q,
+      id: randomUUID(),
+      reviewed: false,
+      options: q.options.map(option => ({ ...option, id: ids.get(option.id)! })),
+      correctOptionIds: q.correctOptionIds.map(id => ids.get(id)!),
+      ...(q.booleanStatements?.length ? { booleanStatements: q.booleanStatements.map(statement => ({ ...statement, id: randomUUID(), trueOptionId: ids.get(statement.trueOptionId)!, falseOptionId: ids.get(statement.falseOptionId)!, correctOptionId: ids.get(statement.correctOptionId)! })) } : {}),
+    };
   });
 }

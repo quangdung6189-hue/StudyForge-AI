@@ -55,6 +55,20 @@ export function studentQuestions(
 
   return orderedQuestions.map(q => {
     const base = { id: transientId(seed, q.id), type: q.type, stem: q.stem, points: q.points, ...(q.audioAssetId ? { audioUrl: `/api/media/${q.audioAssetId}` } : {}) };
+    if (q.type === 'boolean' && q.booleanStatements?.length) {
+      const options = q.options.map(o => ({ id: transientId(seed, o.id), text: o.text }));
+      return {
+        ...base,
+        options,
+        booleanStatements: q.booleanStatements.map(statement => ({
+          id: transientId(seed, statement.id),
+          letter: statement.letter,
+          text: statement.text,
+          trueOptionId: transientId(seed, statement.trueOptionId),
+          falseOptionId: transientId(seed, statement.falseOptionId),
+        })),
+      };
+    }
     if (q.type === 'matching' && q.pairs?.length) {
       // Left column keeps the teacher's order; right column is shuffled away so keys never leak.
       const byId = new Map(q.options.map(o => [o.id, o]));
@@ -91,7 +105,17 @@ export function decodeAnswers(snapshot: QuizSnapshot, seed: string, answers: Ans
         return `${left}:${right}`;
       });
     } else {
-      if ((q.type === 'single' || q.type === 'boolean') && values.length > 1) throw new Error('Only one choice is permitted');
+      if (q.type === 'boolean' && q.booleanStatements?.length) {
+        if (values.length > q.booleanStatements.length) throw new Error('Only one choice per statement is permitted');
+        const groupByOption = new Map(q.booleanStatements.flatMap((statement, index) => [[statement.trueOptionId, index] as const, [statement.falseOptionId, index] as const]));
+        const seenGroups = new Set<number>();
+        for (const transient of values) {
+          const real = q.options.find(option => transientId(seed, option.id) === transient)?.id;
+          const group = real ? groupByOption.get(real) : undefined;
+          if (group === undefined || seenGroups.has(group)) throw new Error('Unknown or duplicate statement answer');
+          seenGroups.add(group);
+        }
+      } else if ((q.type === 'single' || q.type === 'boolean') && values.length > 1) throw new Error('Only one choice is permitted');
       const options = new Map(q.options.map(o => [transientId(seed, o.id), o.id]));
       decoded[q.id] = values.map(v => { const real = options.get(v); if (!real) throw new Error('Unknown option'); return real; });
     }
@@ -110,6 +134,10 @@ export function answerCredit(q: FullQuestionDTO, values: string[]): number {
     if (!pairs.length) return 0;
     const expected = new Set(pairs.map(p => `${p.leftId}:${p.rightId}`));
     return values.filter(v => expected.has(v)).length / pairs.length;
+  }
+  if (q.type === 'boolean' && q.booleanStatements?.length) {
+    const selected = new Set(values);
+    return q.booleanStatements.filter(statement => selected.has(statement.correctOptionId)).length / q.booleanStatements.length;
   }
   const expected = new Set(q.correctOptionIds);
   return values.length === expected.size && values.every(id => expected.has(id)) ? 1 : 0;
@@ -147,6 +175,7 @@ export function grade(questions: FullQuestionDTO[], answers: AnswerMap, passingS
       type: q.type,
       difficulty: q.difficulty,
       ...(q.pairs?.length ? { pairs: q.pairs } : {}),
+      ...(q.booleanStatements?.length ? { booleanStatements: q.booleanStatements } : {}),
       ...(pendingReview ? { pendingReview: true } : {}),
     };
   });

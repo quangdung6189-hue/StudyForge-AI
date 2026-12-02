@@ -44,6 +44,15 @@ export type DocumentDTO = z.infer<typeof DocumentSchema>;
 
 export const SourceRefSchema = z.strictObject({ chunkId: IdSchema, quote: z.string().trim().min(1).max(2000) });
 export const OptionSchema = z.strictObject({ id: IdSchema, text: z.string().trim().min(1).max(4000) });
+export const BooleanStatementSchema = z.strictObject({
+  id: IdSchema,
+  letter: z.string().trim().min(1).max(4),
+  text: z.string().trim().min(1).max(4000),
+  trueOptionId: IdSchema,
+  falseOptionId: IdSchema,
+  correctOptionId: IdSchema,
+});
+export const StudentBooleanStatementSchema = BooleanStatementSchema.omit({ correctOptionId: true });
 export const QuestionSchema = z.strictObject({
   id: IdSchema, type: AnyQuestionTypeSchema, stem: z.string().trim().min(1).max(8000),
   options: z.array(OptionSchema).max(12), correctOptionIds: z.array(IdSchema).max(12),
@@ -55,6 +64,7 @@ export const QuestionSchema = z.strictObject({
   audioAssetId: IdSchema.nullable().optional(),
   rubric: z.string().max(2000).nullable().optional(),
   tags: z.array(z.string().trim().min(1).max(40)).max(12).optional(),
+  booleanStatements: z.array(BooleanStatementSchema).min(2).max(8).optional(),
 }).superRefine((q, ctx) => {
   const ids = new Set(q.options.map(o => o.id));
   const correct = new Set(q.correctOptionIds);
@@ -73,6 +83,12 @@ export const QuestionSchema = z.strictObject({
     }
   } else if (q.type === 'fill' || q.type === 'short') {
     if (q.options.length || q.correctOptionIds.length || !q.acceptedAnswers.length) ctx.addIssue({ code: 'custom', message: 'Text questions require acceptedAnswers and no options' });
+  } else if (q.type === 'boolean' && q.booleanStatements?.length) {
+    const statementOptionIds = q.booleanStatements.flatMap(statement => [statement.trueOptionId, statement.falseOptionId]);
+    const statementCorrectIds = q.booleanStatements.map(statement => statement.correctOptionId);
+    if (q.options.length !== statementOptionIds.length || new Set(statementOptionIds).size !== statementOptionIds.length || statementOptionIds.some(id => !ids.has(id)) || statementCorrectIds.some((id, index) => id !== q.correctOptionIds[index] || ![q.booleanStatements![index].trueOptionId, q.booleanStatements![index].falseOptionId].includes(id))) {
+      ctx.addIssue({ code: 'custom', message: 'Grouped true/false statements must each have one valid answer' });
+    }
   } else if (q.options.length < 2 || !q.correctOptionIds.length || q.acceptedAnswers.length || ((q.type === 'single' || q.type === 'boolean') && correct.size !== 1) || (q.type === 'boolean' && q.options.length !== 2)) {
     ctx.addIssue({ code: 'custom', message: 'Invalid choice question answer key' });
   }
@@ -99,6 +115,7 @@ export const StudentAttemptQuestionSchema = z.strictObject({
   // matching: transient ids of the left column (original order); the rest are right-column choices
   matchLeft: z.array(IdSchema).optional(),
   audioUrl: z.string().max(200).optional(),
+  booleanStatements: z.array(StudentBooleanStatementSchema).min(2).max(8).optional(),
 });
 export type StudentAttemptQuestionDTO = z.infer<typeof StudentAttemptQuestionSchema>;
 const QuizGenerateBaseSchema = z.strictObject({
@@ -187,7 +204,7 @@ export const PublicAttemptCheckSchema = z.strictObject({
   questionId: IdSchema,
   values: z.array(z.string().max(4000)).min(1).max(20),
 });
-export const AnswerMapSchema = z.record(IdSchema, z.array(z.string().max(4000)).max(20)).refine(v => Object.keys(v).length <= 100, 'Too many answers');
+export const AnswerMapSchema = z.record(IdSchema, z.array(z.string().max(4000)).max(20)).refine(v => Object.keys(v).length <= MAX_QUIZ_QUESTIONS, 'Too many answers');
 export const SaveAnswersSchema = z.strictObject({ answers: AnswerMapSchema });
 export const AttemptSubmitBodySchema = z.strictObject({
   answers: AnswerMapSchema.optional(),
@@ -203,6 +220,7 @@ export const PracticeFeedbackSchema = z.strictObject({
   correctOptionIds: z.array(IdSchema),
   acceptedAnswers: z.array(z.string()),
   pairs: z.array(MatchPairSchema).optional(),
+  booleanStatements: z.array(BooleanStatementSchema).optional(),
   explanation: z.string(),
   sourceRefs: z.array(z.strictObject({ quote: z.string() })),
 });
@@ -224,6 +242,7 @@ export const GradedQuestionSchema = z.strictObject({
   type: AnyQuestionTypeSchema.optional(),
   difficulty: DifficultySchema.optional(),
   pairs: z.array(MatchPairSchema).optional(),
+  booleanStatements: z.array(BooleanStatementSchema).optional(),
   // text answer that did not match exactly and has no teacher decision yet
   pendingReview: z.boolean().optional(),
   feedback: z.string().optional(),

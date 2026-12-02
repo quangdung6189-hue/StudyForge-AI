@@ -77,7 +77,16 @@ export function ExamResultReview({
               </div>
             )}
 
-            {isChoice && q.options && (
+            {q.type === 'boolean' && q.booleanStatements?.length ? (
+              <div className="res-review-options">
+                {q.booleanStatements.map(statement => {
+                  const pickedId = picked.find(id => id === statement.trueOptionId || id === statement.falseOptionId);
+                  const pickedText = pickedId === statement.trueOptionId ? 'Đúng' : pickedId === statement.falseOptionId ? 'Sai' : 'Chưa trả lời';
+                  const correctText = statement.correctOptionId === statement.trueOptionId ? 'Đúng' : 'Sai';
+                  return <div key={statement.id} className="res-review-opt"><span className="res-review-opt-main"><b>{statement.letter})</b><MathText text={statement.text} inline /></span><span className="res-review-opt-tags"><span className="res-review-tag pick">Bạn chọn: {pickedText}</span><span className="res-review-tag good">Đáp án: {correctText}</span></span></div>;
+                })}
+              </div>
+            ) : isChoice && q.options && (
               <div className="res-review-options">
                 {q.options.map((opt, oIdx) => {
                   const isPicked = pickedSet.has(opt.id);

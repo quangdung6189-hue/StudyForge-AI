@@ -39,7 +39,7 @@ Không hứa chính xác tuyệt đối với OCR/file tùy ý. Skill là quy tr
 
 ### Nhóm 3: Đúng – Sai (TRUE_FALSE / boolean) khi không có lựa chọn cuối câu
 
-- Giữ ngữ cảnh chung và từng ý a–d. Giá trị `is_true` là `true`, `false` hoặc `null`; không đánh dấu không có nghĩa là Sai.
+- Giữ một câu cha với ngữ cảnh chung và toàn bộ ý a–d trong `booleanStatements`; không tách từng ý thành câu độc lập. Mỗi ý có giá trị `is_true` là `true`, `false` hoặc `null`; không đánh dấu không có nghĩa là Sai.
 - Bảng có cột ĐÚNG/SAI: giữ tab/ô rỗng. Một X trong cột Sai phải vẫn là Sai sau làm sạch. Cả hai ô có X hoặc ký hiệu lạ cần xác minh; ô trống giữ unknown.
 - Danh sách số trong phần đúng–sai được giữ làm các nhận định, không tự tách thành câu mới khi có câu cha. Gợi ý nhãn từ dòng trần chỉ khi đủ ranh giới và phải cần duyệt.
 - Mệnh đề đơn trong phần đúng–sai vẫn là một nhận định, kể cả kết thúc bằng dấu hỏi. Không tự giải nó trong bước phân loại.

@@ -26,7 +26,7 @@ StudyForge AI transforms PDFs, DOCX, TXT, and scanned study materials into struc
   - Final repository review with structured findings (severity, file/line, repro, remediation).
 
 ## Boundaries & Golden Rules
-1. **No Guest Mode**: Every product feature (upload, quiz generation, study, taking quiz via shared link, results) requires an authenticated session.
+1. **No Guest Workspace**: Upload, quiz generation, study, authoring, private results and administration require an authenticated session. Explicitly published `/vao-thi?code=...` exam links may use the isolated guest-attempt flow; guest cookies must be HttpOnly, attempts ownership-bound, rate-limited, deadline-controlled, and must not expose answer keys or explanations before submission/review permission.
 2. **Security & Permissions**: Checked at backend DAL/route handler level, not just UI.
 3. **AI Keys**: Server-side only (`AI_BASE_URL`, `AI_API_KEY`). Never expose in `NEXT_PUBLIC_*` or client bundles.
 4. **Answer Ground Truth**: Differentiate original document answers vs AI-suggested answers (`answerOrigin: "document" | "teacher" | "ai_suggested"`). Require `sourceRefs` with textual citations.

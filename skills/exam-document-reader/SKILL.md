@@ -28,6 +28,11 @@ Quy tắc bất biến: **Tuyệt đối không tự bịa đáp án, không b�
   - Xung đột nhiều kiểu đánh dấu trong cùng câu -> hạ mức về `confidence: 'verify'` (`[Cần xác minh]`).
 - **Hình ảnh trong DOCX**:
   - Khi gặp thẻ `<img>` trong HTML từ Mammoth: chèn placeholder `[Hình N]` hoặc `[Hình N: alt text]` vào đúng vị trí nội dòng trong text; track `imageCount`.
+- **Bảng trong DOCX**:
+  - Giữ ranh giới `table / row / cell`, kể cả ô trống và thứ tự cột; ô trống ở cột Đúng/Sai không được dồn sang trái.
+  - Bảng dữ kiện nằm trong câu hỏi phải ở lại đúng vị trí câu cha, không biến thành bảng đáp án chỉ vì có chữ A/B/C/D hoặc số thứ tự.
+  - Bảng đáp án chỉ được nhận khi có tiêu đề/nhãn rõ (`BẢNG ĐÁP ÁN`, `Đáp án`, `Key`) và ánh xạ số câu hợp lệ. Bảng mâu thuẫn với dấu định dạng phải báo cần xác minh.
+  - Không render HTML từ file tải lên. Chuyển bảng thành cấu trúc hàng/ô nội bộ rồi render bằng component an toàn.
 
 ### 1.2 PDF (Portable Document Format)
 - Ưu tiên bóc tách native text theo luồng ký tự thực tế.
@@ -36,6 +41,12 @@ Quy tắc bất biến: **Tuyệt đối không tự bịa đáp án, không b�
   - Trong quá trình khử nhiễu/làm sạch văn bản (`sanitizeExamText`), **BẮT BUỘC giữ nguyên `\f` (`\x0C`)**, không được xóa nhầm cùng các mã điều khiển ASCII khác.
   - Phân trang đúng giúp gán chính xác thuộc tính `pageNumber` cho từng câu hỏi để phục vụ việc đối chiếu bản gốc.
 - Đối với PDF scan hoặc vùng không thể trích xuất văn bản: chuyển sang OCR fallback có giới hạn thời gian và kích thước, cảnh báo vùng nhận dạng khó.
+- Với bảng PDF/OCR: giữ hàng, cột, ô rỗng và tiêu đề. Nếu thứ tự đọc cột không chắc chắn, không tự ghép theo ngữ nghĩa; đánh dấu cần đối chiếu bản gốc.
+
+### 1.4 Phân ranh giới đáp án và lời giải
+- `Đáp án`, `Đáp số`, `Trả lời`, `Key`, `Đ/A` mở vùng khóa trả lời; chỉ lấy giá trị đáp án, không nuốt các dòng `Lời giải`/`Giải thích` theo sau.
+- `Lời giải`, `Bài giải`, `Hướng dẫn giải`, `Giải thích` mở vùng giải thích; giữ toàn bộ các dòng tiếp theo đến ranh giới câu/phần/đáp án rõ tiếp theo.
+- Cùng một dòng có cả đáp án và lời giải phải tách theo nhãn. Không dùng nội dung lời giải để tự sửa đáp án gốc; nếu mâu thuẫn, giữ cả bằng chứng và yêu cầu duyệt.
 
 ### 1.3 TXT & Plain Text
 - Xử lý chuẩn Unicode NFC, bảo vệ các dấu ngắt dòng có ý nghĩa cấu trúc.

@@ -127,7 +127,7 @@ export function parseExamCode(code: string, mediaMap?: Record<number, string>): 
     if (explicitType) { type = explicitEssay ? 'short' : explicitType[1].toLowerCase() as QuestionType; first = first.replace(explicitType[0], '').trim(); }
     const point = first.match(/\[([\d.,]+)\s*(?:điểm|đ|points?)\]/iu);
     if (point) { points = Number(point[1].replace(',', '.')); first = first.replace(point[0], '').trim(); }
-    const separated = splitQuestionContent([first, ...block.lines.slice(1)]);
+    const separated = splitQuestionContent([first, ...block.lines.slice(1)].filter(line => !/^\s*\[\[\/?SF_TABLE\]\]\s*$/.test(line)));
     const layout = bottomUpLayout(separated.body, block.group, explicitType ? type : undefined);
     if (explicitEssay && !layout.choiceFooter) layout.kind = 'essay';
     if (layout.kind && layout.kind !== 'essay' && !explicitType) type = layout.kind;
@@ -156,7 +156,7 @@ export function parseExamCode(code: string, mediaMap?: Record<number, string>): 
     }
     const isActuallyBoolean = optionStart < 0 && (type === 'boolean' || hasBooleanAnswers || hasInlineBooleanVerdicts);
     for (const [bodyIndex, raw] of layout.lines.slice(1).entries()) {
-      const line = normalizeLine(raw); if (!line) continue;
+      const line = normalizeLine(raw); if (!line || /^\[\[\/?SF_TABLE\]\]$/.test(line)) continue;
       if (layout.kind === 'essay' || (optionStart > 0 && bodyIndex + 1 < optionStart)) { stemLines.push(raw); continue; }
       const choices = [...line.matchAll(/(?:^|\s+)((?:[\s*✓✔√☑]|\[[xX✓✔√ ]\])*)(?:([A-H])\.|([A-H])\*\.|([a-h])\))\s+(.*?)(?=(?:\s+(?:[\s*✓✔√☑]|\[[xX✓✔√ ]\])*(?:[A-H]\.|[A-H]\*\.|[a-h]\))\s+)|$)/gu)];
       const checkbox = line.match(/^\[([xX ]?)\]\s+(.+)$/);

@@ -1,3 +1,8 @@
+.math-table-wrap { margin: 12px 0; max-width: 100%; overflow-x: auto; border: 1px solid var(--ux-line); border-radius: 12px; }
+.math-table { width: 100%; border-collapse: collapse; background: var(--ux-surface); color: var(--ux-ink); font-size: .94em; }
+.math-table td { min-width: 72px; padding: 9px 11px; border-right: 1px solid var(--ux-line); border-bottom: 1px solid var(--ux-line); vertical-align: top; white-space: pre-wrap; }
+.math-table tr:last-child td { border-bottom: 0; }
+.math-table td:last-child { border-right: 0; }
 /* ============================================================================
    StudyForge AI — 3-Layer Design Token Architecture
    Layer 1: Primitive Tokens (raw palette, spacing, radii, typography)

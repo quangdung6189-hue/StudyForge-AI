@@ -46,6 +46,14 @@ describe('Real exam drafts, incomplete content and strict publication', () => {
     await expect(prepareExamQuestions(owner, input.id, 1)).rejects.toMatchObject({ code: 'INVALID_EXAM' });
     expect(await db.quiz.count()).toBe(0);
   });
+  it('exports one grouped true/false question instead of splitting its statements', async () => {
+    const code = 'PHẦN II. Đúng sai\nCâu 1: Xét các nhận định.\na) Ý một\nb) Ý hai\nc) Ý ba\nd) Ý bốn\nĐáp án: a - Đ, b - S, c - Đ, d - S';
+    const saved = await saveExamDraft(owner, draft(code));
+    const result = await prepareExamQuestions(owner, saved.id, saved.revision);
+    expect(result.questions).toHaveLength(1);
+    expect(result.questions[0].booleanStatements).toHaveLength(4);
+    expect(result.questions[0].correctOptionIds).toHaveLength(4);
+  });
   it('explains answered essays honestly and only excludes them with an explicit request', async () => {
     const code = 'PHẦN III. TRẢ LỜI NGẮN\nCâu 1: Tên gọi?\nĐáp án: ENIAC\nPHẦN IV. TỰ LUẬN\nCâu 1: Trình bày nhược điểm.\nTrả lời: Máy tính lớn và đắt.';
     const saved = await saveExamDraft(owner, draft(code));
@@ -81,9 +89,9 @@ describe('Real exam drafts, incomplete content and strict publication', () => {
   it('saves and publishes three source formats using real citations, never marking questions reviewed automatically', async () => {
     const input = draft(); const saved = await saveExamDraft(owner, input);
     const prepared = await prepareExamQuestions(owner, saved.id, saved.revision);
-    expect(prepared.questions).toHaveLength(4); expect(QuestionListSchema.safeParse(prepared.questions).success).toBe(true);
+    expect(prepared.questions).toHaveLength(3); expect(QuestionListSchema.safeParse(prepared.questions).success).toBe(true);
     expect(prepared.questions.every(q => !q.reviewed && q.sourceRefs.length)).toBe(true);
-    expect(prepared.questions.filter(q => q.type === 'boolean').map(q => q.options.find(o => q.correctOptionIds.includes(o.id))?.text)).toEqual(['Đúng', 'Sai']);
+    expect(prepared.questions.find(q => q.type === 'boolean')?.booleanStatements?.map(statement => statement.correctOptionId === statement.trueOptionId ? 'Đúng' : 'Sai')).toEqual(['Đúng', 'Sai']);
     const quiz = await saveQuiz(owner, { documentId: prepared.documentId, title: input.title, questions: prepared.questions, durationMinutes: input.minutes });
     await expect(publishOwnedQuiz(owner, quiz.quiz.id, { allowReview: true })).rejects.toMatchObject({ code: 'CONFLICT' });
     await db.question.updateMany({ where: { bankId: quiz.quiz.bankId }, data: { reviewed: true } });

@@ -88,5 +88,13 @@ b) Sai
     expect(questions[1].globalIndex).toBe(2);
     expect(questions[1].number).toBe(1);
   });
+  it('keeps all true/false statements inside one parent question', () => {
+    const raw = 'PHẦN II. Đúng sai\nCâu 1: Xét các nhận định.\na) Ý thứ nhất\nb) Ý thứ hai\nc) Ý thứ ba\nd) Ý thứ tư\nĐáp án: a - Đ, b - S, c - Đ, d - S\nLời giải: Đối chiếu từng nhận định với dữ kiện.';
+    const { questions } = parseExamCode(raw);
+    expect(questions).toHaveLength(1);
+    expect(questions[0].statements).toHaveLength(4);
+    expect(questions[0].statements.map(statement => statement.verdict)).toEqual([true, false, true, false]);
+    expect(questions[0].explanation).toContain('Đối chiếu');
+  });
 });
 

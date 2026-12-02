@@ -92,11 +92,19 @@ export async function prepareExamQuestions(ownerId: string, id: string, revision
       const origin = sourceQuestions.some(original => questionCode(original) === questionCode(q)) ? 'document' as const : 'teacher' as const;
       const common = { explanation: q.explanation || 'Tài liệu/bản soạn chưa kèm lời giải. Giáo viên cần kiểm tra trước khi xuất bản.', difficulty: 'comprehension' as const, topic: q.group.slice(0, 200), answerOrigin: origin, reviewed: false, sourceRefs: [reference] };
       if (q.type === 'boolean') {
-        const points = q.points / q.statements.length;
-        for (const statement of q.statements) {
-          const options = [{ id: examId(`${identity}:${q.id}:${statement.letter}:true`), text: 'Đúng' }, { id: examId(`${identity}:${q.id}:${statement.letter}:false`), text: 'Sai' }];
-          questions.push({ ...common, id: examId(`${identity}:${statement.id}`), type: 'boolean', stem: `${q.stem}\n${statement.letter}) ${statement.text}`, options, correctOptionIds: [options[statement.verdict ? 0 : 1].id], acceptedAnswers: [], points });
-        }
+        const options = q.statements.flatMap(statement => [
+          { id: examId(`${identity}:${q.id}:${statement.letter}:true`), text: 'Đúng' },
+          { id: examId(`${identity}:${q.id}:${statement.letter}:false`), text: 'Sai' },
+        ]);
+        const booleanStatements = q.statements.map((statement, index) => ({
+          id: examId(`${identity}:${statement.id}`),
+          letter: statement.letter,
+          text: statement.text,
+          trueOptionId: options[index * 2].id,
+          falseOptionId: options[index * 2 + 1].id,
+          correctOptionId: options[index * 2 + (statement.verdict ? 0 : 1)].id,
+        }));
+        questions.push({ ...common, id: examId(`${identity}:${q.id}`), type: 'boolean', stem: q.stem, options, correctOptionIds: booleanStatements.map(statement => statement.correctOptionId), acceptedAnswers: [], points: q.points, booleanStatements });
       } else questions.push({ ...common, id: examId(`${identity}:${q.id}`), type: q.type, stem: q.stem, options: q.options.map(option => ({ id: examId(`${identity}:${option.id}`), text: option.text })), correctOptionIds: q.correctOptionIds.map(optionId => examId(`${identity}:${optionId}`)), acceptedAnswers: q.acceptedAnswers, points: q.points });
     }
     if (questions.length > MAX_QUIZ_QUESTIONS) throw Object.assign(new Error(`Tối đa ${MAX_QUIZ_QUESTIONS} mục chấm mỗi đề, tính cả từng ý đúng–sai.`), { code: 'INVALID_EXAM' });

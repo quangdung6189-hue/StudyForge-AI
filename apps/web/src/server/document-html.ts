@@ -46,9 +46,21 @@ export function documentHtmlToText(html: string): { text: string; hasImages: boo
       const joiner = cells.length >= 2 && opt.length >= 2 ? '\n' : '\t';
       return '\n' + cells.join(joiner) + '\n';
     }
+    if (tag === 'table') {
+      const rows = Array.from(node.childNodes).flatMap(child => {
+        if (child.nodeType !== 1) return [];
+        const childTag = (child as Element).tagName.toLowerCase();
+        if (childTag === 'tr') return [walk(child, depth).replace(/^\n+|\n+$/g, '').replace(/^ +| +$/g, '')];
+        if (/^(thead|tbody|tfoot)$/.test(childTag)) return Array.from(child.childNodes)
+          .filter(row => row.nodeType === 1 && (row as Element).tagName.toLowerCase() === 'tr')
+          .map(row => walk(row, depth).replace(/^\n+|\n+$/g, '').replace(/^ +| +$/g, ''));
+        return [];
+      }).filter(Boolean);
+      return `\n[[SF_TABLE]]\n${rows.join('\n')}\n[[/SF_TABLE]]\n`;
+    }
     if (tag === 'td' || tag === 'th') return children().trim();
     const value = children();
-    return /^(p|h[1-6]|div|table|blockquote)$/.test(tag ?? '') ? `\n${value}\n` : value;
+    return /^(p|h[1-6]|div|blockquote)$/.test(tag ?? '') ? `\n${value}\n` : value;
   }
   const raw = walk(document).replace(/ +\n/g, '\n').replace(/\n{3,}/g, '\n\n').replace(/^[ \n]+|[ \n]+$/g, '');
   const lines = raw.split('\n');

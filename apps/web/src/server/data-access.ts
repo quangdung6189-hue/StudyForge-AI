@@ -26,6 +26,15 @@ import type {
   QuizSettingsPatch,
 } from '@studyforge/contracts';
 
+function freshAttemptSeed(snapshot: QuizSnapshot, previousSeed: string | null, shuffleQuestions: boolean): string {
+  const previousOrder = previousSeed && shuffleQuestions ? seededShuffle(snapshot.questions, `${previousSeed}:questions`).map(q => q.id).join('|') : '';
+  for (let tries = 0; tries < 8; tries++) {
+    const seed = randomBytes(32).toString('hex');
+    if (!previousOrder || snapshot.questions.length < 2 || seededShuffle(snapshot.questions, `${seed}:questions`).map(q => q.id).join('|') !== previousOrder) return seed;
+  }
+  return randomBytes(32).toString('hex');
+}
+
 export class DalError extends Error {
   constructor(public readonly code: 'NOT_FOUND' | 'FORBIDDEN' | 'CONFLICT' | 'EXPIRED' | 'INVALID_INPUT', message: string) {
     super(message);
@@ -37,7 +46,7 @@ export class DalError extends Error {
 export function toQuestionDTO(q: {
   id: string; type: string; stem: string; options: { id: string; text: string }[]; correctOptionIds: unknown; acceptedAnswers: unknown;
   explanation: string; points: number; difficulty: string; topic: string; answerOrigin: string; sourceRefs: unknown; reviewed: boolean;
-  pairs?: unknown; audioAssetId?: string | null; rubric?: string | null; tags?: unknown;
+  pairs?: unknown; booleanStatements?: unknown; audioAssetId?: string | null; rubric?: string | null; tags?: unknown;
 }): FullQuestionDTO {
   return {
     id: q.id,
@@ -54,6 +63,7 @@ export function toQuestionDTO(q: {
     sourceRefs: q.sourceRefs as FullQuestionDTO['sourceRefs'],
     reviewed: q.reviewed,
     ...(Array.isArray(q.pairs) && q.pairs.length ? { pairs: q.pairs as NonNullable<FullQuestionDTO['pairs']> } : {}),
+    ...(Array.isArray(q.booleanStatements) && q.booleanStatements.length ? { booleanStatements: q.booleanStatements as NonNullable<FullQuestionDTO['booleanStatements']> } : {}),
     ...(q.audioAssetId ? { audioAssetId: q.audioAssetId } : {}),
     ...(q.rubric ? { rubric: q.rubric } : {}),
     ...(Array.isArray(q.tags) && q.tags.length ? { tags: q.tags as string[] } : {}),
@@ -493,6 +503,7 @@ export async function duplicateOwnedQuiz(userId: string, quizId: string, titleOv
       options: q.options.map(o => ({ id: optionIdMap.get(o.id)!, text: o.text })),
       correctOptionIds: q.correctOptionIds.map(id => optionIdMap.get(id)!),
       ...(q.pairs ? { pairs: q.pairs.map(p => ({ leftId: optionIdMap.get(p.leftId)!, rightId: optionIdMap.get(p.rightId)! })) } : {}),
+      ...(q.booleanStatements ? { booleanStatements: q.booleanStatements.map(statement => ({ ...statement, id: randomUUID(), trueOptionId: optionIdMap.get(statement.trueOptionId)!, falseOptionId: optionIdMap.get(statement.falseOptionId)!, correctOptionId: optionIdMap.get(statement.correctOptionId)! })) } : {}),
     };
   });
 
@@ -767,7 +778,7 @@ export async function startQuizAttempt(
           throw new DalError('CONFLICT', `Bạn đã dùng hết ${quiz.maxAttempts} lượt làm bài của đề này.`);
         }
 
-        const newSeed = randomBytes(32).toString('hex');
+        const newSeed = freshAttemptSeed(snapshot, existingAttempt.seed, questionOpts.shuffleQuestions);
         const startedAt = now;
         const expiresAt = attemptDeadline(startedAt, quiz.durationMinutes, quiz.deadline);
         const claimed = await tx.attempt.updateMany({

@@ -6,7 +6,8 @@ describe('Deterministic original-answer creation', () => {
   it('keeps real keys for three formats, excludes unknown keys, and never invents a source explanation', () => {
     const chunk = { id: randomUUID(), content: text };
     const questions = sourceQuiz({ rawText: text, chunks:[chunk], documentTitle:'Source', questionCount:100, types:['single','boolean','short'] });
-    expect(questions).toHaveLength(4); expect(new Set(questions.map(q=>q.type))).toEqual(new Set(['single','boolean','short']));
+    expect(questions).toHaveLength(3); expect(new Set(questions.map(q=>q.type))).toEqual(new Set(['single','boolean','short']));
+    expect(questions.find(q => q.type === 'boolean')?.booleanStatements).toHaveLength(2);
     expect(questions.every(q=>!q.reviewed && q.answerOrigin==='document')).toBe(true);
     expect(questions.every(q=>q.explanation.includes('Tài liệu chưa kèm lời giải'))).toBe(true);
     expect(questions.every(q=>chunk.content.includes(q.sourceRefs[0].quote))).toBe(true);

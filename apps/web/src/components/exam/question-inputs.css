@@ -1,4 +1,11 @@
 .qi-help { margin: 0 0 10px; font-size: 12.5px; font-weight: 650; color: var(--ux-ink-3); }
+.qi-boolean-group { display: grid; gap: 10px; }
+.qi-boolean-row { margin: 0; padding: 12px 14px; border: 1px solid var(--ux-line); border-radius: 14px; background: var(--ux-surface-2); display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 10px; }
+.qi-boolean-row legend { float: left; width: 100%; padding: 0; color: var(--ux-ink); line-height: 1.55; }
+.qi-boolean-row label { min-width: 76px; min-height: 42px; display: inline-flex; align-items: center; justify-content: center; gap: 7px; border: 1px solid var(--ux-line-2); border-radius: 11px; background: var(--ux-surface); color: var(--ux-ink-2); font-weight: 750; cursor: pointer; }
+.qi-boolean-row label[data-selected] { border-color: var(--ux-accent); background: var(--ux-accent-soft); color: var(--ux-accent-text); }
+.qi-boolean-row input { accent-color: var(--ux-accent); }
+@media (max-width: 620px) { .qi-boolean-row { grid-template-columns: 1fr 1fr; } .qi-boolean-row legend { grid-column: 1 / -1; } }
 .qi-order { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
 .qi-order-item { position: relative; display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--ux-line); background: var(--ux-surface-2); color: var(--ux-ink); font-size: 15px; cursor: grab; user-select: none; touch-action: none; transition: border-color .2s var(--ux-ease-color), background-color .2s var(--ux-ease-color); }
 .qi-order-item:active { cursor: grabbing; }

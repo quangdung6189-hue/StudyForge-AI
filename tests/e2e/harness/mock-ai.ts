@@ -69,6 +69,7 @@ interface PlanItem {
     stem?: string;
     options?: string[];
     type?: string;
+    booleanStatements?: { letter: string; text: string }[];
     documentAnswer?: {
       indices?: number[];
       acceptedAnswers?: string[];
@@ -112,6 +113,9 @@ function buildQuizJson(userPrompt: string): string {
     if (docAns && Array.isArray(docAns.indices)) {
       correctIndices = docAns.indices;
       acceptedAnswers = Array.isArray(docAns.acceptedAnswers) ? docAns.acceptedAnswers : [];
+    } else if (type === 'boolean' && item.original?.booleanStatements?.length) {
+      correctIndices = item.original.booleanStatements.map((_, statementIndex) => statementIndex * 2);
+      acceptedAnswers = [];
     } else if (type === 'single' || type === 'boolean') {
       correctIndices = [0];
       acceptedAnswers = [];

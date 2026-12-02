@@ -32,11 +32,12 @@ beforeEach(() => { provider.structured.mockReset(); });
 describe('Vietnamese mixed-format source recognition', () => {
   it('distinguishes repeated numbering across sections and splits true/false statements with shared context', () => {
     const source = detectSourceQuestions(mixedExam);
-    expect(source.map(q => q.type)).toEqual(['single', 'boolean', 'boolean', 'short']);
+    expect(source.map(q => q.type)).toEqual(['single', 'boolean', 'short']);
     expect(source[0].options).toEqual(['3', '4', '5', '6']);
     expect(source[1].stem).toContain('2 + 2 = 4');
     expect(source[1].stem).not.toContain('b)');
-    expect(source[3].stem).not.toContain('ĐÁP ÁN');
+    expect(source[1].booleanStatements?.map(statement => statement.letter)).toEqual(['a', 'b']);
+    expect(source[2].stem).not.toContain('ĐÁP ÁN');
     expect(selectSourceQuestions(source, ['single', 'boolean', 'short'], 3).map(q => q.type)).toEqual(['single', 'boolean', 'short']);
   });
   it('does not split decimal commas or interpret uppercase options as true/false subparts', () => {
@@ -123,7 +124,7 @@ describe('AI quiz validation', () => {
   });
   it('preserves selected original questions and never claims AI answers are from the document', async () => {
     const original = selectSourceQuestions(detectSourceQuestions(mixedExam), [...input.types], 3);
-    const output = fixture(); output.questions.forEach((q, i) => { q.stem = original[i].stem; q.options = original[i].options; });
+    const output = fixture(); output.questions.forEach((q, i) => { q.stem = original[i].stem; q.options = original[i].options; if (original[i].booleanStatements) q.correctIndices = original[i].booleanStatements!.map((_, statementIndex) => statementIndex * 2); });
     provider.structured.mockResolvedValue(output);
     const questions = await generateQuizQuestions({ ...params(), mode: 'extract_existing' });
     expect(questions.map(q => q.stem)).toEqual(original.map(q => q.stem));
@@ -153,7 +154,7 @@ describe('AI quiz validation', () => {
     await expect(generateQuizQuestions(params())).rejects.toBeInstanceOf(AIGatewayError);
   });
   it('uses deterministic original text and options even if the provider attempts to rewrite them', async () => {
-    provider.structured.mockResolvedValue(fixture());
+    const output = fixture(); output.questions[1].correctIndices = [0, 2]; provider.structured.mockResolvedValue(output);
     const questions = await generateQuizQuestions({ ...params(), mode: 'extract_existing' });
     expect(questions[0].stem).toContain('Hai cộng hai');
     expect(questions[0].stem).not.toBe('Câu hỏi 1');
@@ -177,8 +178,9 @@ describe('AI quiz validation', () => {
   });
   it('preserves original worked solutions without waiting for AI to rewrite them', async () => {
     const content = 'II. Đúng/Sai\nCâu 1. Xét 2 + 2 = 4.\nA. Tổng bằng bốn. ĐÚNG\nB. Tổng bằng năm. SAI\nGiải thích ngắn: Gộp hai nhóm có hai phần tử được tổng bốn phần tử. Vì thế tổng bằng năm là sai và tổng bằng bốn là đúng.';
-    const questions = await generateQuizQuestions({ ...params(), rawText: content, chunks: [{ ...chunk, content }], mode: 'extract_existing', questionCount: 2, types: ['boolean'] });
-    expect(provider.structured).not.toHaveBeenCalled(); expect(questions).toHaveLength(2);
+    const questions = await generateQuizQuestions({ ...params(), rawText: content, chunks: [{ ...chunk, content }], mode: 'extract_existing', questionCount: 1, types: ['boolean'] });
+    expect(provider.structured).not.toHaveBeenCalled(); expect(questions).toHaveLength(1);
+    expect(questions[0].booleanStatements).toHaveLength(2);
     expect(questions.every(q => q.answerOrigin === 'document' && q.explanation.includes('Lời giải trong tài liệu:') && !q.reviewed)).toBe(true);
   });
   it('propagates gateway failure with no fake success', async () => {

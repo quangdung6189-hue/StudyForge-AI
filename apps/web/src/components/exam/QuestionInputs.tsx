@@ -7,6 +7,36 @@ import { MathText } from '@/components/common/MathText';
 import './question-inputs.css';
 
 type Option = { id: string; text: string };
+type BooleanStatement = { id: string; letter: string; text: string; trueOptionId: string; falseOptionId: string };
+
+/** Grouped true/false: one parent question, one independent choice for each statement. */
+export function BooleanStatementsInput({ statements, value, onChange, locked }: {
+  statements: BooleanStatement[]; value: string[] | undefined; onChange: (ids: string[]) => void; locked?: boolean;
+}) {
+  const selected = new Set(value ?? []);
+  const choose = (statement: BooleanStatement, optionId: string) => {
+    const next = (value ?? []).filter(id => id !== statement.trueOptionId && id !== statement.falseOptionId);
+    onChange([...next, optionId]);
+  };
+  return (
+    <div className="qi-boolean-group">
+      <p className="qi-help">Chọn Đúng hoặc Sai cho từng nhận định trong cùng câu hỏi.</p>
+      {statements.map(statement => (
+        <fieldset key={statement.id} className="qi-boolean-row" disabled={locked}>
+          <legend><b>{statement.letter})</b> <MathText text={statement.text} inline /></legend>
+          <label data-selected={selected.has(statement.trueOptionId) || undefined}>
+            <input type="radio" name={`boolean-${statement.id}`} checked={selected.has(statement.trueOptionId)} onChange={() => choose(statement, statement.trueOptionId)} />
+            <span>Đúng</span>
+          </label>
+          <label data-selected={selected.has(statement.falseOptionId) || undefined}>
+            <input type="radio" name={`boolean-${statement.id}`} checked={selected.has(statement.falseOptionId)} onChange={() => choose(statement, statement.falseOptionId)} />
+            <span>Sai</span>
+          </label>
+        </fieldset>
+      ))}
+    </div>
+  );
+}
 
 /** Ordering: drag to reorder (pointer) or use the arrow buttons (keyboard/touch). */
 export function OrderingInput({ options, value, onChange, locked, correctOrder }: {

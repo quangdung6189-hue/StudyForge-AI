@@ -29,6 +29,11 @@ export function practiceFeedback(
     correctOptionIds: question.correctOptionIds.map(id => transientId(seed, id)),
     acceptedAnswers: question.acceptedAnswers,
     pairs: question.pairs?.map(p => ({ leftId: transientId(seed, p.leftId), rightId: transientId(seed, p.rightId) })),
+    booleanStatements: question.booleanStatements?.map(statement => ({
+      id: transientId(seed, statement.id), letter: statement.letter, text: statement.text,
+      trueOptionId: transientId(seed, statement.trueOptionId), falseOptionId: transientId(seed, statement.falseOptionId),
+      correctOptionId: transientId(seed, statement.correctOptionId),
+    })),
     explanation: showExplanation ? question.explanation : '',
     sourceRefs: showExplanation ? question.sourceRefs.map(ref => ({ quote: ref.quote })) : [],
   };

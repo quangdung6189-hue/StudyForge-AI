@@ -30,17 +30,17 @@ III. TRẢ LỜI NGẮN
 Câu 1. Tính 2 + 2.
 Đáp án: 4`;
     const result = analyzeDocument(text);
-    expect(result.counts).toEqual({ single: 2, multiple: 0, boolean: 2, short: 1, fill: 0 });
+    expect(result.counts).toEqual({ single: 2, multiple: 0, boolean: 1, short: 1, fill: 0 });
     expect(result.sourceGroups).toBe(4);
     expect(result.questions[0].options).toEqual(['3','4']);
     expect(result.questions[0].documentAnswer?.indices).toEqual([1]);
     expect(result.questions[1].warnings?.length).toBe(1);
     expect(result.questions[1].options[1]).toBe('Hai');
-    expect(result.questions[2].documentAnswer?.indices).toEqual([0]);
-    expect(result.questions[3].documentAnswer?.indices).toEqual([1]);
-    expect(result.questions[3].pageNumber).toBe(2);
-    expect(result.questions[3].sourceExplanation).toContain('bốn phần tử');
-    expect(result.questions[4].documentAnswer?.acceptedAnswers).toEqual(['4']);
+    expect(result.questions[2].booleanStatements).toHaveLength(2);
+    expect(result.questions[2].documentAnswer?.indices).toEqual([0, 3]);
+    expect(result.questions[2].pageNumber).toBe(2);
+    expect(result.questions[2].sourceExplanation).toContain('bốn phần tử');
+    expect(result.questions[3].documentAnswer?.acceptedAnswers).toEqual(['4']);
     expect(result.questions.some(q => /Tài liệu tham khảo/.test(q.stem))).toBe(false);
   });
   it('keeps matching, ordering and essay questions for review instead of misclassifying them as short answers', () => {
@@ -59,7 +59,7 @@ Câu 1. Tính 2 + 2.
   it('preserves document lists, table cell boundaries, formulas, and flags images without inventing their content', () => {
     const result = documentHtmlToText('<h1>PHẦN I. Trắc nghiệm</h1><ol><li><p>Tính hai cộng hai.</p><ol><li>3</li><li>4 [Đáp án]</li></ol></li></ol><table><tr><td>Câu</td><td>1</td></tr><tr><td>Đáp án</td><td>B</td></tr></table><p>x<sup>2</sup> và H<sub>2</sub>O</p><img src="private"/>');
     expect(result.text).toContain('Câu 1. Tính'); expect(result.text).toContain('A. 3'); expect(result.text).toContain('B. 4 [Đáp án]');
-    expect(result.text).toContain('Câu\t1'); expect(result.text).toContain('x^(2)'); expect(result.text).toContain('H_(2)O');
+    expect(result.text).toContain('[[SF_TABLE]]'); expect(result.text).toContain('Câu\t1'); expect(result.text).toContain('[[/SF_TABLE]]'); expect(result.text).toContain('x^(2)'); expect(result.text).toContain('H_(2)O');
     expect(result.hasImages).toBe(true); expect(result.text).not.toContain('private');
   });
   it('reads UTF-16 and decomposed Vietnamese without losing accents', async () => {

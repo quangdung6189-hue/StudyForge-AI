@@ -66,7 +66,7 @@ describe('Exam-Parser-Pro bottom-up classification and conservative repairs', ()
     const known = parseExamPro('PHẦN II. ĐÚNG SAI\nCâu 1: Hai cộng hai bằng năm?\nĐáp án: Sai', 'Test');
     expect(known.questions[0].sub_statements[0].is_true).toBe(false);
     const grouped = 'PHẦN II. ĐÚNG SAI\nCâu 1: Xét\na) Một nhận định\nb) Nhận định khác\nĐáp án: a - Đ, b - S';
-    expect(analyzeDocument(grouped).questions.map(q => q.documentAnswer?.indices[0] ?? null)).toEqual([0, 1]);
+    expect(analyzeDocument(grouped).questions.map(q => q.documentAnswer?.indices ?? null)).toEqual([[0, 3]]);
   });
   it('reads checked verdict columns only with an explicit ĐÚNG/SAI table header', () => {
     const code = 'PHẦN II. ĐÚNG SAI\nCâu 1: Xét nhận định\nNhận định\tĐÚNG\tSAI\n1. Một\tX\t\n2. Hai\t\tX\n3. Ba\t\t';
@@ -94,7 +94,7 @@ describe('Exam-Parser-Pro bottom-up classification and conservative repairs', ()
     expect(text).toContain('1. Một\tX\t'); expect(text).toContain('2. Hai\t\tX');
     expect(parseExamCode(text).questions[0].statements.map(statement => statement.verdict)).toEqual([true, false, null]);
     const analysis = analyzeDocument(text);
-    expect(analysis.questions.map(question => question.documentAnswer?.indices[0] ?? null)).toEqual([0, 1, null]);
+    expect(analysis.questions.map(question => question.documentAnswer?.indices ?? null)).toEqual([null]);
     expect(analysis.questions.filter(question => question.documentAnswer).every(question => text.includes(question.documentAnswer!.quote))).toBe(true);
   });
   it('does not split ordinary references to a numbered question in running prose', () => {
@@ -111,6 +111,6 @@ describe('Exam-Parser-Pro bottom-up classification and conservative repairs', ()
     zip.file('word/document.xml', `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${p('PHẦN II. ĐÚNG SAI')}${p('Câu 1: Xét các nhận định')}<w:tbl>${row(['Nhận định', 'ĐÚNG', 'SAI'])}${row(['1. Một nhận định', '', 'X'])}${row(['2. Nhận định khác', 'X', ''])}</w:tbl></w:body></w:document>`);
     const result = await extractDocumentContent(await zip.generateAsync({ type: 'nodebuffer' }), 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'verdict-table.docx');
     expect(parseExamCode(result.rawText).questions[0].statements.map(statement => statement.verdict)).toEqual([false, true]);
-    expect(analyzeDocument(result.rawText).questions.map(q => q.documentAnswer?.indices[0] ?? null)).toEqual([1, 0]);
+    expect(analyzeDocument(result.rawText).questions.map(q => q.documentAnswer?.indices ?? null)).toEqual([[1, 2]]);
   });
 });

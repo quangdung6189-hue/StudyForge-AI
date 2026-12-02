@@ -18,6 +18,7 @@ type Token =
   | { type: 'text'; value: string }
   | { type: 'inline-math'; value: string }
   | { type: 'block-math'; value: string }
+  | { type: 'table'; rows: string[][] }
   | { type: 'image'; placeholder: string; index?: number };
 
 export function MathText({ text, className, style, inline = false, imageMap, onImageClick }: Props) {
@@ -28,7 +29,7 @@ export function MathText({ text, className, style, inline = false, imageMap, onI
     const normalized = normalizeMathText(text);
 
     // 2. Tokenize by $$, $, and image placeholders
-    const regex = /(\$\$[\s\S]*?\$\$|\$[^\$\n]+?\$|\[(?:Hình|Hinh|hình)\s*\d+[^\]]*\]|\((?:Hình|Hinh|hình)\s+\d[^\)]*\))/gu;
+    const regex = /(\[\[SF_TABLE\]\][\s\S]*?\[\[\/SF_TABLE\]\]|\$\$[\s\S]*?\$\$|\$[^\$\n]+?\$|\[(?:Hình|Hinh|hình)\s*\d+[^\]]*\]|\((?:Hình|Hinh|hình)\s+\d[^\)]*\))/gu;
     const tokens: Token[] = [];
     let lastIndex = 0;
     let match: RegExpExecArray | null;
@@ -39,7 +40,10 @@ export function MathText({ text, className, style, inline = false, imageMap, onI
         tokens.push({ type: 'text', value: normalized.slice(lastIndex, start) });
       }
       const raw = match[0];
-      if (raw.startsWith('$$') && raw.endsWith('$$')) {
+      if (raw.startsWith('[[SF_TABLE]]')) {
+        const body = raw.slice('[[SF_TABLE]]'.length, -'[[/SF_TABLE]]'.length).trim();
+        tokens.push({ type: 'table', rows: body.split('\n').map(row => row.split('\t')) });
+      } else if (raw.startsWith('$$') && raw.endsWith('$$')) {
         tokens.push({ type: 'block-math', value: raw.slice(2, -2).trim() });
       } else if (raw.startsWith('$') && raw.endsWith('$')) {
         tokens.push({ type: 'inline-math', value: raw.slice(1, -1).trim() });
@@ -114,6 +118,14 @@ export function MathText({ text, className, style, inline = false, imageMap, onI
           <span key={index} className="math-image-tag" style={{ color: 'var(--ux-accent)', fontWeight: 650, padding: '2px 6px', background: 'var(--ux-accent-soft)', borderRadius: '4px', margin: '0 2px' }}>
             {token.placeholder}
           </span>
+        );
+      }
+
+      if (token.type === 'table') {
+        return (
+          <div key={index} className="math-table-wrap">
+            <table className="math-table"><tbody>{token.rows.map((row, rowIndex) => <tr key={rowIndex}>{row.map((cell, cellIndex) => <td key={cellIndex}>{cell}</td>)}</tr>)}</tbody></table>
+          </div>
         );
       }
 

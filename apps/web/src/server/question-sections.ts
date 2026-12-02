@@ -8,6 +8,7 @@ export type SourceQuestion = {
   key: string; type: QuestionType; stem: string; options: string[]; sourceText: string;
   number?: string; group?: string; section?: string; pageNumber?: number;
   warnings?: string[]; sourceExplanation?: string;
+  booleanStatements?: { letter: string; text: string }[];
   documentAnswer?: { indices: number[]; acceptedAnswers: string[]; quote: string };
   hasImage?: boolean;
   imageRefs?: { id: string; position: 'stem' | 'option' | 'explanation'; placeholder: string; description: string }[];
@@ -92,7 +93,8 @@ export function analyzeDocument(text: string) {
   const questions: SourceQuestion[] = [], unsupported: UnclassifiedQuestion[] = [];
   for (const [index, block] of blocks.entries()) {
     const fullText = compactLayout(block.lines.join('\n'));
-    const separated = splitQuestionContent(block.lines);
+    const structuralLines = block.lines.filter(line => !/^\s*\[\[\/?SF_TABLE\]\]\s*$/.test(line));
+    const separated = splitQuestionContent(structuralLines);
     const layout = bottomUpLayout(separated.body, block.section);
     const textParts = textAnswerParts(separated);
     const answerItem = textParts.answers[0];
@@ -124,6 +126,10 @@ export function analyzeDocument(text: string) {
       const originalRows = sourceText.split('\n');
       const verdictHeader = originalRows.findIndex(line => /(?:^|\t)\s*ĐÚNG\s*\t\s*SAI\s*$/iu.test(line));
       const verdictRows = verdictHeader >= 0 ? originalRows.slice(verdictHeader + 1).filter(line => line.trim()) : [];
+      const groupedStatements: { letter: string; text: string }[] = [];
+      const groupedAnswerIndices: number[] = [];
+      const groupedQuotes: string[] = [];
+      let groupedAnswerComplete = true;
       markers.forEach((match, i) => {
         const raw = linearized.slice(match.index! + match[0].length, markers[i + 1]?.index ?? linearized.length).trim();
         const key = raw.match(/\s+(ĐÚNG|SAI|Đ|S)(?:\s+[xX✗✘])?\s*$/iu);
@@ -133,13 +139,21 @@ export function analyzeDocument(text: string) {
         const direct = markers.length === 1 && answerLine && /^(?:Đúng|Sai|Đ|S)$/iu.test(answerLine[1].trim()) ? answerLine[1].trim() : undefined;
         const listed = answerLine ? [...answerLine[1].matchAll(/([a-h])\s*[-:=]\s*(Đúng|Sai|Đ|S)(?=\s*[,;]|\s*$)/giu)].filter(item => item[1].toLowerCase() === match[1].toLowerCase()) : [];
         const listedVerdict = listed[0]?.[2];
-        const verdict = key?.[1] ?? listedVerdict ?? direct;
+        const verdictCells = (verdictRows[i] ?? '').split('\t');
+        const trueMarked = /^[xX✓✔☑]$/.test(verdictCells[1]?.trim() ?? '');
+        const falseMarked = /^[xX✓✔☑]$/.test(verdictCells[2]?.trim() ?? '');
+        const tableVerdict = trueMarked !== falseMarked ? (trueMarked ? 'Đ' : 'S') : undefined;
+        const verdict = key?.[1] ?? listedVerdict ?? direct ?? tableVerdict;
         const isFalse = (value: string) => ['s', 'sai'].includes(fold(value));
-        const conflict = !!(key && listedVerdict && isFalse(key[1]) !== isFalse(listedVerdict)) || new Set(listed.map(item => isFalse(item[2]))).size > 1;
+        const conflict = trueMarked && falseMarked || !!(key && listedVerdict && isFalse(key[1]) !== isFalse(listedVerdict)) || new Set(listed.map(item => isFalse(item[2]))).size > 1;
         const originalQuote = verdictRows[i] || (key ? raw.slice(-Math.min(raw.length, 1800)) : answerLine?.[0].trim());
-        const answer = verdict && !uncertain && !conflict && originalQuote ? { indices: [fold(verdict) === 'sai' || fold(verdict) === 's' ? 1 : 0], acceptedAnswers: [], quote: originalQuote } : undefined;
-        questions.push({ ...base, key: `${index + 1}${match[1]}`, type, stem: `Câu ${block.number}. ${intro}\n${match[1]}) ${statement}`, options: ['Đúng', 'Sai'], ...(answer ? { documentAnswer: answer } : {}) });
+        groupedStatements.push({ letter: match[1].toLowerCase(), text: statement });
+        if (verdict && !uncertain && !conflict && originalQuote) {
+          groupedAnswerIndices.push(i * 2 + (fold(verdict) === 'sai' || fold(verdict) === 's' ? 1 : 0));
+          groupedQuotes.push(originalQuote);
+        } else groupedAnswerComplete = false;
       });
+      if (groupedStatements.length) questions.push({ ...base, key: String(index + 1), type, stem: `Câu ${block.number}. ${intro}`, options: groupedStatements.flatMap(() => ['Đúng', 'Sai']), booleanStatements: groupedStatements, ...(groupedAnswerComplete ? { documentAnswer: { indices: groupedAnswerIndices, acceptedAnswers: [], quote: sourceText } } : {}) });
       continue;
     }
     const choiceMarkers = type === 'single' || type === 'multiple' ? uppercase : [];

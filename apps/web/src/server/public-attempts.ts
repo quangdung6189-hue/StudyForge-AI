@@ -34,6 +34,15 @@ export function issueGuestToken(): { rawToken: string; tokenHash: string } {
   return { rawToken, tokenHash: hashGuestToken(rawToken) };
 }
 
+function freshPublicAttemptSeed(snapshot: QuizSnapshot, previousSeed: string | null, shuffleQuestions: boolean): string {
+  const previousOrder = previousSeed && shuffleQuestions ? seededShuffle(snapshot.questions, `${previousSeed}:questions`).map(q => q.id).join('|') : '';
+  for (let tries = 0; tries < 8; tries++) {
+    const seed = randomBytes(32).toString('hex');
+    if (!previousOrder || snapshot.questions.length < 2 || seededShuffle(snapshot.questions, `${seed}:questions`).map(q => q.id).join('|') !== previousOrder) return seed;
+  }
+  return randomBytes(32).toString('hex');
+}
+
 export function guestCookieOptions() {
   const secureCookie =
     process.env.COOKIE_SECURE === '0'
@@ -262,7 +271,7 @@ export async function startPublicAttempt(params: {
       throw new DalError('CONFLICT', `Bạn đã dùng hết ${quiz.maxAttempts} lượt làm bài của đề này.`);
     }
 
-    const seed = randomBytes(32).toString('hex');
+    const seed = freshPublicAttemptSeed(snapshot, latestAttempt?.seed ?? null, questionOpts.shuffleQuestions);
     const startedAt = now;
     const expiresAt = attemptDeadline(startedAt, quiz.durationMinutes, quiz.deadline);
     const created = await tx.publicAttempt.create({

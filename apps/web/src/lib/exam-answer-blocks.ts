@@ -1,6 +1,6 @@
 /** Shared, deterministic answer boundaries. Source strings remain intact for citations. */
 const answerName = '(?:Đáp án(?: đúng| gợi ý)?|Dap an|Đáp số|Dap so|Trả lời(?: ngắn)?|Tra loi|Answer|Lời đáp|Key|Đ/A|DA)';
-const solutionName = '(?:Lời giải(?: chi tiết)?|Bài giải|Hướng dẫn(?: giải| chi tiết)?|Giải thích(?: chi tiết| ngắn)?|Gợi ý(?: trả lời| đáp án)?|Loi giai|Giai thich)';
+const solutionName = '(?:Lời giải(?: chi tiết| ngắn)?|Bài giải|Hướng dẫn(?: giải| chi tiết)?|Giải thích(?: chi tiết| ngắn)?|Gợi ý(?: trả lời| đáp án)?|Loi giai(?: chi tiet| ngan)?|Giai thich(?: chi tiet| ngan)?)';
 const prefix = '(?:[-–•]\\s*)?(?:\\*\\*|__)?';
 const suffix = '(?:\\*\\*|__)?';
 const separator = '(?:[:：=]|[-–—](?=\\s|$))';

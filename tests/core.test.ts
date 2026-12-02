@@ -96,6 +96,30 @@ describe('StudyForge Core Logic', () => {
     expect(result.passed).toBe(true);
   });
 
+  it('keeps grouped true/false statements as one question and grants per-statement credit', () => {
+    const question: FullQuestionDTO = {
+      id: 'a0000000-0000-0000-0000-000000000010', type: 'boolean', stem: 'Xét các nhận định:', points: 4,
+      options: [
+        { id: 'b0000000-0000-0000-0000-000000000011', text: 'Đúng' }, { id: 'b0000000-0000-0000-0000-000000000012', text: 'Sai' },
+        { id: 'b0000000-0000-0000-0000-000000000013', text: 'Đúng' }, { id: 'b0000000-0000-0000-0000-000000000014', text: 'Sai' },
+      ],
+      correctOptionIds: ['b0000000-0000-0000-0000-000000000011', 'b0000000-0000-0000-0000-000000000014'], acceptedAnswers: [], explanation: 'Theo nguồn.', difficulty: 'comprehension', topic: 'Kiểm tra', answerOrigin: 'document', reviewed: true,
+      sourceRefs: [{ chunkId: 'c0000000-0000-0000-0000-000000000001', quote: 'Nguồn' }],
+      booleanStatements: [
+        { id: 'd0000000-0000-0000-0000-000000000011', letter: 'a', text: 'Mệnh đề A', trueOptionId: 'b0000000-0000-0000-0000-000000000011', falseOptionId: 'b0000000-0000-0000-0000-000000000012', correctOptionId: 'b0000000-0000-0000-0000-000000000011' },
+        { id: 'd0000000-0000-0000-0000-000000000012', letter: 'b', text: 'Mệnh đề B', trueOptionId: 'b0000000-0000-0000-0000-000000000013', falseOptionId: 'b0000000-0000-0000-0000-000000000014', correctOptionId: 'b0000000-0000-0000-0000-000000000014' },
+      ],
+    };
+    const snapshot: QuizSnapshot = { title: 'Đúng sai', description: '', durationMinutes: 10, deadline: null, allowReview: true, questions: [question] };
+    const student = studentQuestions(snapshot, 'group-seed')[0];
+    expect(student.booleanStatements).toHaveLength(2);
+    expect((student.booleanStatements?.[0] as any).correctOptionId).toBeUndefined();
+    const firstCorrect = student.booleanStatements![0].trueOptionId;
+    const secondWrong = student.booleanStatements![1].trueOptionId;
+    const decoded = decodeAnswers(snapshot, 'group-seed', { [student.id]: [firstCorrect, secondWrong] });
+    expect(grade([question], decoded).score).toBe(2);
+  });
+
   it('validates citations against document chunks', () => {
     const chunk = { id: 'c0000000-0000-0000-0000-000000000001', content: 'Quang hợp diễn ra tại lục lạp của tế bào thực vật.' };
     const validQuestion: FullQuestionDTO = {
