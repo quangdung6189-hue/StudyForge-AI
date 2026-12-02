@@ -85,6 +85,17 @@ describe('AI quiz validation', () => {
     expect(provider.structured).toHaveBeenCalledTimes(3);
     expect(new Set(totals)).toEqual(new Set([8]));
   });
+  it('keeps separate source questions with identical wording and different options', async () => {
+    const content = 'PHẦN I. Trắc nghiệm\nCâu 1. Chọn số chẵn.\nA. 3\nB. 4\nĐáp án: B\n\nPHẦN II. Trắc nghiệm\nCâu 1. Chọn số chẵn.\nA. 5\nB. 6\nĐáp án: B';
+    const original = detectSourceQuestions(content);
+    expect(original).toHaveLength(2);
+    expect(original[0].stem).toBe(original[1].stem);
+    const base = fixture().questions[0];
+    provider.structured.mockResolvedValue({ questions: [0, 1].map(slot => ({ ...base, slot, sourceRefs: [{ chunkId: chunk.id, quote: 'Chọn số chẵn.' }] })) });
+    const result = await generateQuizQuestions({ ...params(), mode: 'ai_analyze', rawText: content, chunks: [{ ...chunk, content }], types: ['single'] });
+    expect(result.map(q => q.options.map(option => option.text))).toEqual([['3', '4'], ['5', '6']]);
+    expect(result.every(q => q.answerOrigin === 'document' && !q.reviewed)).toBe(true);
+  });
   it('reports a document above the quiz limit before calling AI instead of truncating', async () => {
     const content = Array.from({ length: 101 }, (_, i) => `Câu ${i + 1}. Câu hỏi mẫu ${i + 1}?\nA. Có\nB. Không`).join('\n');
     await expect(generateQuizQuestions({

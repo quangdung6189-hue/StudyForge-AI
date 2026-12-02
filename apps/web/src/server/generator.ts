@@ -82,7 +82,7 @@ export async function generateQuizQuestions(params: CountedParams | AnalyzeParam
   await Promise.all(Array.from({ length: Math.min(2, batches.length) }, worker));
   const questions = freshQuestionIdentities(output.flat());
   QuestionListSchema.parse(questions); assertCitations(questions, params.chunks);
-  if (new Set(questions.map(q => q.stem.toLocaleLowerCase('vi').replace(/\s+/g, ' ').trim())).size !== questions.length) throw new AIGatewayError('INVALID_OUTPUT', 'Có câu trùng giữa các nhóm. Hãy điều chỉnh dạng hoặc số câu.');
+  if (!extracting && new Set(questions.map(q => q.stem.toLocaleLowerCase('vi').replace(/\s+/g, ' ').trim())).size !== questions.length) throw new AIGatewayError('INVALID_OUTPUT', 'Có câu trùng giữa các nhóm. Hãy điều chỉnh dạng hoặc số câu.');
   return questions;
 }
 
@@ -174,7 +174,7 @@ sourceRefs phải chứa chunkId có thật và quote NGUYÊN VĂN liên tục t
     QuestionListSchema.parse(ordered);
     assertCitations(ordered, chunks);
     const stems = ordered.map(q => q.stem.toLocaleLowerCase('vi').replace(/\s+/g, ' ').trim());
-    if (new Set(stems).size !== stems.length) throw new Error('Duplicate stems');
+    if (mode === 'ai_generate' && new Set(stems).size !== stems.length) throw new Error('Duplicate stems');
   } catch { throw new AIGatewayError('INVALID_OUTPUT', 'Câu hỏi hoặc trích dẫn của AI chưa đạt kiểm tra. Hãy thử lại hoặc kiểm tra nội dung tài liệu.'); }
   return ordered;
 }

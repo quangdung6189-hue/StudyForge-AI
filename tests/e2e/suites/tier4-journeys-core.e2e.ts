@@ -847,14 +847,12 @@ const cases: E2ECase[] = [
     title: 'Desktop /quizzes/create AI analyze -> Duyệt tất cả modal -> Lưu & xuất bản -> Step 3 ShareDialog',
     async run(ctx: E2EContext) {
       const teacher = await getSharedUser(ctx, 'teacher', 'teacher');
-      const doc = await uploadDoc(
-        teacher.client,
-        ctx.fixtures.txtExam({ includeAllTypes: true }),
-        `quiz-source-${Date.now()}.txt`,
-      );
+      const extraQuestions = Array.from({ length: 3 }, (_, index) => `Câu ${index + 6}: Tính tổng 2 + ${index + 1} bằng bao nhiêu?\nĐáp án: ${index + 3}`);
+      const content = [ctx.fixtures.txtExam({ includeAllTypes: true }).toString('utf8'), ...extraQuestions].join('\n\n');
+      const doc = await uploadDoc(teacher.client, Buffer.from(content, 'utf8'), `quiz-source-${Date.now()}.txt`);
       const detail = await teacher.client.get<{ analysis: { total: number } }>(`/api/documents/${doc.id}`);
-      assert.equal(detail.status, 200);
-      const expectedCount = detail.json!.analysis.total;
+      const { analysis } = teacher.client.expectJson(detail, 200);
+      const expectedCount = analysis.total;
       assert.ok(expectedCount > 6, 'Fixture must exceed the old default of six questions');
 
       await ctx.browser.withPage(
@@ -868,13 +866,23 @@ const cases: E2ECase[] = [
           });
           await nextBtn.click();
 
-          // Step 1: AI generate via mock server
+          // Step 1: source analysis sends no quotas and uses the detected total.
+          assert.equal(await page.getByLabel('Số câu hỏi cần tạo').count(), 0);
+          assert.equal(await page.getByLabel('Mức độ phân bố đề').count(), 0);
+          await page.getByText(`Tự động nhận diện: ${expectedCount} câu / nhận định phù hợp`, { exact: true }).waitFor();
           await page.locator('#quiz-title').fill('Đề E2E AI Analyze');
-          await page.locator('button.u042-next[type="submit"]').click();
+          const [generationRequest] = await Promise.all([
+            page.waitForRequest(req => req.method() === 'POST' && new URL(req.url()).pathname === '/api/quizzes/generate'),
+            page.locator('button.u042-next[type="submit"]').click(),
+          ]);
+          assert.equal(generationRequest.postDataJSON().mode, 'ai_analyze');
+          assert.equal('questionCount' in generationRequest.postDataJSON(), false);
+          assert.equal('difficultyDistribution' in generationRequest.postDataJSON(), false);
 
           // Step 2: Review
           const bulkReviewBtn = page.locator('button.studio-bulk-review');
           await bulkReviewBtn.waitFor({ state: 'visible', timeout: 25_000 });
+          assert.match(await page.locator('.studio-review-intro').innerText(), new RegExp(`^${expectedCount} câu ·`));
           await bulkReviewBtn.click();
           await page.getByRole('button', { name: 'Đã kiểm tra, duyệt tất cả' }).click();
 
