@@ -1,1 +1,12 @@
-{ "name": "@studyforge/ai", "version": "0.1.0", "private": true, "exports": { ".": "./src/index.ts" }, "dependencies": { "@studyforge/contracts": "*" } }
+{
+  "name": "@studyforge/ai",
+  "version": "0.1.0",
+  "private": true,
+  "exports": { ".": "./src/index.ts" },
+  "dependencies": {
+    "@studyforge/contracts": "*",
+    "dotenv": "^17.2.3",
+    "zod": "^4.1.12"
+  }
+}
+

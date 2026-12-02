@@ -2,10 +2,17 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync, readdirSync, copyFi
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
-import { config } from 'dotenv';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-config({ path: path.join(root, '.env'), quiet: true });
+const envPath = path.join(root, '.env');
+if (existsSync(envPath)) {
+  try {
+    const { config } = await import('dotenv');
+    config({ path: envPath, quiet: true });
+  } catch {
+    process.loadEnvFile?.(envPath);
+  }
+}
 mkdirSync(path.join(root, '.data'), { recursive: true });
 const postgresSchema = 'packages/db/prisma/schema.prisma';
 const sqliteSchema = 'packages/db/prisma/schema.sqlite.prisma';
