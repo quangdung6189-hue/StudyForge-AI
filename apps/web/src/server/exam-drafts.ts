@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { randomUUID } from 'node:crypto';
 import { db, transaction } from '@studyforge/db';
 import { chunkText } from '@studyforge/core';
-import { QuestionListSchema, type FullQuestionDTO } from '@studyforge/contracts';
+import { MAX_QUIZ_QUESTIONS, QuestionListSchema, type FullQuestionDTO } from '@studyforge/contracts';
 import { examId, parseExamCode, questionCode } from '@/lib/code-exam-parser';
 import { examValidationMessage, isManualQuestion } from '@/lib/exam-review';
 import { DalError } from './data-access';
@@ -99,7 +99,7 @@ export async function prepareExamQuestions(ownerId: string, id: string, revision
         }
       } else questions.push({ ...common, id: examId(`${identity}:${q.id}`), type: q.type, stem: q.stem, options: q.options.map(option => ({ id: examId(`${identity}:${option.id}`), text: option.text })), correctOptionIds: q.correctOptionIds.map(optionId => examId(`${identity}:${optionId}`)), acceptedAnswers: q.acceptedAnswers, points: q.points });
     }
-    if (questions.length > 100) throw Object.assign(new Error('Tối đa 100 mục chấm mỗi đề, tính cả từng ý đúng–sai.'), { code: 'INVALID_EXAM' });
+    if (questions.length > MAX_QUIZ_QUESTIONS) throw Object.assign(new Error(`Tối đa ${MAX_QUIZ_QUESTIONS} mục chấm mỗi đề, tính cả từng ý đúng–sai.`), { code: 'INVALID_EXAM' });
     QuestionListSchema.parse(questions);
     return { documentId: snapshot.id, questions, excludedManualCount: parsed.questions.length - selected.length };
   });

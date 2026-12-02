@@ -97,10 +97,10 @@ describe('AI quiz validation', () => {
     expect(result.every(q => q.answerOrigin === 'document' && !q.reviewed)).toBe(true);
   });
   it('reports a document above the quiz limit before calling AI instead of truncating', async () => {
-    const content = Array.from({ length: 101 }, (_, i) => `Câu ${i + 1}. Câu hỏi mẫu ${i + 1}?\nA. Có\nB. Không`).join('\n');
+    const content = Array.from({ length: 501 }, (_, i) => `Câu ${i + 1}. Câu hỏi mẫu ${i + 1}?\nA. Có\nB. Không`).join('\n');
     await expect(generateQuizQuestions({
       ...params(), mode: 'ai_analyze', rawText: content, chunks: [{ ...chunk, content }], types: ['single'],
-    })).rejects.toMatchObject({ code: 'INVALID_OUTPUT', message: expect.stringContaining('101 câu') });
+    })).rejects.toMatchObject({ code: 'INVALID_OUTPUT', message: expect.stringContaining('501 câu') });
     expect(provider.structured).not.toHaveBeenCalled();
   });
   it('does not allow AI analysis to replace a verified original answer or invent document origin', async () => {

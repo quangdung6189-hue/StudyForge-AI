@@ -27,6 +27,16 @@ beforeAll(async () => {
 }, 60000);
 afterAll(async () => { await db.$disconnect(); for (const suffix of ['', '-journal', '-wal', '-shm']) rmSync(fixture.databaseFile + suffix, { force: true }); });
 describe('Real exam drafts, incomplete content and strict publication', () => {
+  it('prepares all 500 questions without truncation and rejects 501', async () => {
+    const code = Array.from({ length: 500 }, (_, i) => `Câu ${i + 1}: Chọn số ${i + 1}?\n*A. Đúng\nB. Sai`).join('\n\n');
+    const saved = await saveExamDraft(owner, draft(code));
+    const result = await prepareExamQuestions(owner, saved.id, saved.revision);
+    expect(result.questions).toHaveLength(500);
+    expect(QuestionListSchema.safeParse(result.questions).success).toBe(true);
+    expect(result.questions[499].stem).toContain('500');
+    const oversized = await saveExamDraft(owner, draft(code + '\n\nCâu 501: Thêm?\n*A. Đúng\nB. Sai'));
+    await expect(prepareExamQuestions(owner, oversized.id, oversized.revision)).rejects.toMatchObject({ code: 'INVALID_EXAM', message: expect.stringContaining('500') });
+  });
   it('persists incomplete text and settings but cannot prepare or invent an answer', async () => {
     const input = draft('Câu 1: Chọn\nA. Một\nB. Hai');
     const saved = await saveExamDraft(owner, input);

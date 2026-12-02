@@ -77,7 +77,7 @@ export const QuestionSchema = z.strictObject({
     ctx.addIssue({ code: 'custom', message: 'Invalid choice question answer key' });
   }
 });
-export const MAX_QUIZ_QUESTIONS = 100;
+export const MAX_QUIZ_QUESTIONS = 500;
 export const QuestionListSchema = z.array(QuestionSchema).min(1).max(MAX_QUIZ_QUESTIONS).superRefine((questions, ctx) => {
   const ids = new Set<string>();
   for (const q of questions) {

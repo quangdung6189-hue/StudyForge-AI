@@ -1,6 +1,7 @@
 'use client';
 
 import { useRouter } from 'next/navigation';
+import { MAX_QUIZ_QUESTIONS } from '@studyforge/contracts';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import { ReducedMotionConfig, spring, transition, useShouldReduceMotion, useTempoTransition } from '@animate-ui/react/utils/motion';
@@ -105,12 +106,12 @@ export default function BankPage() {
   const mixedDocs = new Set(chosen.map((i) => i.documentId)).size > 1;
 
   const toggle = (item: Q) => {
-    setSelected((s) => (s.includes(item.id) ? s.filter((x) => x !== item.id) : [...s, item.id].slice(0, 100)));
+    setSelected((s) => (s.includes(item.id) ? s.filter((x) => x !== item.id) : [...s, item.id].slice(0, MAX_QUIZ_QUESTIONS)));
     setSelectedCache((prev) => ({ ...prev, [item.id]: item }));
   };
 
   const selectAllVisible = () => {
-    setSelected((s) => [...new Set([...s, ...visible.map((i) => i.id)])].slice(0, 100));
+    setSelected((s) => [...new Set([...s, ...visible.map((i) => i.id)])].slice(0, MAX_QUIZ_QUESTIONS));
     setSelectedCache((prev) => {
       const next = { ...prev };
       for (const item of visible) next[item.id] = item;
