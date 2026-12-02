@@ -53,7 +53,7 @@ These measurements are examples, not latency guarantees. Router load, network, d
 
 Original answers retain `answerOrigin: document`; inferred answers are `ai_suggested`. Citations/answer shapes are validated. All items need explicit review before publication. Transactional writes prevent partial banks on invalid citations/duplicate IDs. Active attempts receive no keys or explanations.
 
-Neon runtime connections now use its official Prisma WebSocket adapter. During diagnosis, Prisma TCP could not connect while the same database worked through Neon HTTP and WebSocket. Database, credentials, schema and data were preserved without migration/reset. Set `DATABASE_TRANSPORT=tcp` to explicitly restore TCP. Other PostgreSQL hosts and SQLite retain existing transports. Read retries remain bounded and never automatically replay writes. Document failures return safe messages instead of Prisma diagnostics.
+PostgreSQL uses TCP by default, including Neon pooled URLs. A standalone script may connect over WebSocket even when the bundled Next.js app cannot; verify `/api/health` on the built app before opting in with `DATABASE_TRANSPORT=websocket`. If a deployment already sets that option and fails its DB health check, set `DATABASE_TRANSPORT=tcp` and restart with the same database. No schema change or reset is required to change transports. Read retries remain bounded and never automatically replay writes.
 
 References: [Neon serverless driver](https://github.com/neondatabase/serverless), [Prisma with Neon](https://docs.prisma.io/docs/orm/v6/overview/databases/neon).
 

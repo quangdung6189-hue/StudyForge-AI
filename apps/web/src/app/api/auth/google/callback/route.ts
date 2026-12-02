@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createSession, getSessionUser, setSessionCookie } from '@/server/auth';
-import { GOOGLE_COOKIE, GOOGLE_COOKIE_PATH, GoogleAuthError, finishGoogleAuth, getGoogleConfig } from '@/server/google-oauth';
+import { GOOGLE_COOKIE, GoogleAuthError, finishGoogleAuth, getGoogleConfig, googleCookieOptions } from '@/server/google-oauth';
 
 export const runtime = 'nodejs';
 
@@ -14,7 +14,7 @@ export async function GET(request: NextRequest) {
     const result = await finishGoogleAuth(request.nextUrl.searchParams, request.cookies.get(GOOGLE_COOKIE)?.value, currentUser?.id);
     if (!result.linked) {
       const session = await createSession(result.userId);
-      await setSessionCookie(session.token, session.expiresAt);
+      await setSessionCookie(session.token, session.expiresAt, { secure: config.origin.startsWith('https://') });
     }
     destination = new URL('/dashboard', config.origin);
   } catch (error) {
@@ -22,10 +22,7 @@ export async function GET(request: NextRequest) {
     destination.searchParams.set('google_error', code);
   }
   const response = NextResponse.redirect(destination, 303);
-  response.cookies.set(GOOGLE_COOKIE, '', {
-    httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax',
-    path: GOOGLE_COOKIE_PATH, maxAge: 0,
-  });
+  response.cookies.set(GOOGLE_COOKIE, '', googleCookieOptions(destination.origin, 0));
   response.headers.set('Cache-Control', 'no-store');
   response.headers.set('Referrer-Policy', 'no-referrer');
   return response;

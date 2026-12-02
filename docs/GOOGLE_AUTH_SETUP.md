@@ -28,7 +28,7 @@ GOOGLE_CLIENT_ID=YOUR_CLIENT_ID.apps.googleusercontent.com
 GOOGLE_CLIENT_SECRET=YOUR_CLIENT_SECRET
 ```
 
-`APP_URL` phải trùng origin người dùng mở trên trình duyệt. Production yêu cầu HTTPS. Các khóa phải nằm phía server, không dùng tiền tố `NEXT_PUBLIC_`, không commit `.env` và không gửi secret trong chat.
+`APP_URL` phải trùng origin người dùng mở trên trình duyệt. Ví dụ, nếu cấu hình `http://localhost:3000` thì không mở bằng `http://127.0.0.1:3000`. Tên miền công khai bắt buộc HTTPS, với callback `<APP_URL>/api/auth/google/callback` được đăng ký trên Google Cloud Console. Nếu chạy bản build bằng `npm run start` trên máy cá nhân, đặt `GOOGLE_OAUTH_ALLOW_LOCAL_HTTP=1` trong `.env` để cho phép HTTP trên loopback. Không bật tùy chọn này trên host công khai. Các khóa phải nằm phía server, không dùng tiền tố `NEXT_PUBLIC_`, không commit `.env` và không gửi secret trong chat.
 
 Khởi động lại `npm.cmd run dev`. Nút **Tiếp tục với Google** chỉ được bật khi cấu hình đủ. Người dùng chọn tài khoản và đồng ý trên trang Google chính thức. Ứng dụng chỉ yêu cầu `openid email profile`.
 

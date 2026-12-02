@@ -16,8 +16,10 @@ function errorText(error: unknown): string {
 
 function databaseErrorCode(error: unknown): string {
   if (!error || typeof error !== 'object') return 'DATABASE_QUERY_FAILED';
-  const value = error as { code?: unknown; name?: unknown };
-  if (typeof value.code === 'string' && /^P\d{4}$/.test(value.code)) return value.code;
+  const value = error as { code?: unknown; errorCode?: unknown; name?: unknown };
+  for (const code of [value.code, value.errorCode]) {
+    if (typeof code === 'string' && /^P\d{4}$/.test(code)) return code;
+  }
   const text = errorText(error);
   if (text.includes('DATABASE_URL must be configured')) return 'DATABASE_CONFIG_MISSING';
   if (/P2021|P2022|does not exist|relation .* does not exist|table .* does not exist/i.test(text)) return 'AUTH_SCHEMA_MISSING';
@@ -125,18 +127,19 @@ export async function POST(req: Request) {
       code,
       name: error instanceof Error ? error.name : typeof error,
     });
-    const response = code === 'P2021' || code === 'P2022' || code === 'AUTH_SCHEMA_MISSING'
-      ? { code: 'AUTH_SCHEMA_MISSING', message: 'Cơ sở dữ liệu production thiếu bảng đăng nhập. Hãy chạy migration auth.' }
+    const retryable = ['DATABASE_UNAVAILABLE', 'P1001', 'P1002', 'P1008', 'P1017', 'P2024'].includes(code);
+    const response = ['P2021', 'P2022', 'AUTH_SCHEMA_MISSING'].includes(code)
+      ? { code: 'AUTH_SCHEMA_MISSING', message: 'Dịch vụ đăng nhập chưa sẵn sàng. Vui lòng liên hệ quản trị viên.' }
       : code === 'DATABASE_CONFIG_MISSING'
-        ? { code: 'AUTH_DATABASE_CONFIG_MISSING', message: 'Website production chưa cấu hình DATABASE_URL.' }
-        : code === 'DATABASE_AUTH_FAILED'
-          ? { code: 'AUTH_DATABASE_CREDENTIALS_INVALID', message: 'DATABASE_URL production bị từ chối. Kiểm tra username, password và quyền database.' }
-        : code === 'DATABASE_UNAVAILABLE' || code === 'P1001' || code === 'P1002' || code === 'P1008' || code === 'P1017'
-          ? { code: 'AUTH_DATABASE_UNAVAILABLE', message: 'Cơ sở dữ liệu production chưa sẵn sàng. Hãy kiểm tra DATABASE_URL.' }
-          : { code: 'AUTH_DATABASE_QUERY_FAILED', message: `Không đọc được cơ sở dữ liệu tại bước ${phase}. Mở /api/health để kiểm tra production.` };
+        ? { code: 'AUTH_DATABASE_CONFIG_MISSING', message: 'Dịch vụ đăng nhập chưa được cấu hình. Vui lòng liên hệ quản trị viên.' }
+        : ['DATABASE_AUTH_FAILED', 'P1000', 'P1010'].includes(code)
+          ? { code: 'AUTH_DATABASE_CREDENTIALS_INVALID', message: 'Dịch vụ đăng nhập chưa sẵn sàng. Vui lòng liên hệ quản trị viên.' }
+          : retryable
+            ? { code: 'AUTH_DATABASE_UNAVAILABLE', message: 'Kết nối dữ liệu đang gián đoạn. Vui lòng thử lại sau ít giây.' }
+            : { code: 'AUTH_DATABASE_QUERY_FAILED', message: 'Chưa thể đăng nhập lúc này. Vui lòng thử lại hoặc liên hệ quản trị viên.' };
     return NextResponse.json(
       { error: response },
-      { status: code === 'P2021' || code === 'P2022' || code === 'AUTH_SCHEMA_MISSING' || code === 'DATABASE_CONFIG_MISSING' ? 503 : 500, headers: { 'Cache-Control': 'no-store' } }
+      { status: response.code === 'AUTH_DATABASE_QUERY_FAILED' ? 500 : 503, headers: { 'Cache-Control': 'no-store', ...(retryable ? { 'Retry-After': '2' } : {}) } }
     );
   }
 }

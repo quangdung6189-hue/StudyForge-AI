@@ -21,6 +21,11 @@ export async function readWithRetry<T>(read: () => PromiseLike<T>): Promise<T> {
   }
 }
 
+/** TCP is the default; Neon WebSocket is opt-in for deployments that have verified it. */
+export function useNeonWebSocket(hostname: string, transport = process.env.DATABASE_TRANSPORT): boolean {
+  return transport === 'websocket' && hostname.endsWith('.neon.tech');
+}
+
 /** Leave explicit settings and non-Neon databases intact. Never log the returned credential URL. */
 export function runtimeDatabaseUrl(value: string): string {
   const url = new URL(value);

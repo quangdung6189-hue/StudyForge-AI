@@ -4,7 +4,7 @@ import { PrismaClient as SQLiteClient } from '../.generated/sqlite';
 import path from 'node:path';
 import { existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { config } from 'dotenv';
-import { runtimeDatabaseUrl } from './resilience';
+import { runtimeDatabaseUrl, useNeonWebSocket } from './resilience';
 import { PrismaNeon } from '@prisma/adapter-neon';
 import { neonConfig } from '@neondatabase/serverless';
 import WebSocket from 'ws';
@@ -80,8 +80,7 @@ function createClient(): PrismaClient {
     const runtimeUrl = runtimeDatabaseUrl(url);
     const parsed = new URL(runtimeUrl);
 
-    // Default to Neon WebSocket pooling for ~4x lower query round-trip latency unless DATABASE_TRANSPORT=tcp.
-    if (process.env.DATABASE_TRANSPORT !== 'tcp' && parsed.hostname.endsWith('.neon.tech')) {
+    if (useNeonWebSocket(parsed.hostname)) {
       try {
         neonConfig.webSocketConstructor = WebSocket;
         const poolLimit = Math.max(10, Math.min(25, Number(parsed.searchParams.get('connection_limit')) || 15));

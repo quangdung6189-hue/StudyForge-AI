@@ -89,12 +89,12 @@ export async function createSession(userId: string): Promise<{ token: string; ex
   return { token, expiresAt };
 }
 
-export async function setSessionCookie(token: string, expiresAt: Date) {
+export async function setSessionCookie(token: string, expiresAt: Date, options?: { secure: boolean }) {
   const cookieStore = await cookies();
-  // Respect explicit local HTTP override. Production stays Secure by default.
-  const secureCookie = process.env.COOKIE_SECURE === '0'
+  // OAuth passes the protocol of its validated public origin, not request headers.
+  const secureCookie = options?.secure ?? (process.env.COOKIE_SECURE === '0'
     ? false
-    : process.env.COOKIE_SECURE === '1' || process.env.NODE_ENV === 'production';
+    : process.env.COOKIE_SECURE === '1' || process.env.NODE_ENV === 'production');
   cookieStore.set(SESSION_COOKIE_NAME, token, {
     httpOnly: true,
     secure: secureCookie,

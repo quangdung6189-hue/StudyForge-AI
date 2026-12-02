@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import path from 'node:path';
@@ -63,6 +63,8 @@ beforeEach(() => {
   vi.stubGlobal('fetch', fetchMock);
 });
 
+afterEach(() => vi.unstubAllEnvs());
+
 afterAll(async () => {
   vi.unstubAllGlobals();
   await db.$disconnect();
@@ -106,6 +108,23 @@ describe('Password registration and database sessions', () => {
     expect((await db.user.findUniqueOrThrow({ where: { id: user.id } })).lastLoginAt).not.toBeNull();
     await clearSessionCookie();
     expect(await getSessionUser()).toBeNull();
+  });
+
+  it('reports a database failure at user lookup without exposing its internal phase', async () => {
+    const lookup = vi.spyOn(db.user, 'findUnique').mockRejectedValue({ errorCode: 'P1001', message: 'internal connection details' });
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const response = await login(jsonRequest('/api/auth/login', { email: 'db-failure@example.com', password: 'test-password' }));
+      expect(response.status).toBe(503);
+      expect(response.headers.get('retry-after')).toBe('2');
+      const data = await response.json();
+      expect(data.error.code).toBe('AUTH_DATABASE_UNAVAILABLE');
+      expect(JSON.stringify(data)).not.toMatch(/find_user|connection details|P1001/);
+      expect(fixture.cookies.has('studyforge_session')).toBe(false);
+    } finally {
+      lookup.mockRestore();
+      log.mockRestore();
+    }
   });
 
   it('rejects passwords exceeding bcrypt byte limits and has no password fallback for Google accounts', async () => {
@@ -215,6 +234,39 @@ describe('Verified Google OAuth and persistent identity', () => {
     expect(response.cookies.get(GOOGLE_COOKIE)).toMatchObject({ httpOnly: true, sameSite: 'lax', maxAge: 600, path: '/api/auth/google' });
     const blocked = await googleStart(new NextRequest('http://localhost:3000/api/auth/google?intent=link'));
     expect(blocked.headers.get('location')).toBe('http://localhost:3000/sign-in?google_error=link_failed');
+  });
+
+  it.each([
+    { origin: 'http://localhost:3000', secure: false, subject: 'loopback-oauth' },
+    { origin: 'https://studyforge.example.com', secure: true, subject: 'https-oauth' },
+  ])('uses the configured origin and correct cookie security on $origin in production', async ({ origin, secure, subject }) => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('APP_URL', origin);
+    vi.stubEnv('GOOGLE_OAUTH_ALLOW_LOCAL_HTTP', '1');
+    vi.stubEnv('COOKIE_SECURE', '0');
+    const res = await googleStart(new NextRequest(`${origin}/api/auth/google`));
+    expect(res.status).toBe(303);
+    const authorization = new URL(res.headers.get('location')!);
+    expect(authorization.origin).toBe('https://accounts.google.com');
+    expect(authorization.searchParams.get('redirect_uri')).toBe(`${origin}/api/auth/google/callback`);
+    expect(/;\s*Secure(?:;|$)/i.test(res.headers.get('set-cookie') ?? '')).toBe(secure);
+    expect(res.cookies.get(GOOGLE_COOKIE)?.httpOnly).toBe(true);
+
+    const start = await prepare(subject, `${subject}@example.com`);
+    const callback = await googleCallback(new NextRequest(`${origin}/api/auth/google/callback?${start.callback}`, {
+      headers: { cookie: `${GOOGLE_COOKIE}=${start.browserToken}` },
+    }));
+    expect(callback.headers.get('location')).toBe(`${origin}/dashboard`);
+    expect(fixture.options.get('studyforge_session')).toMatchObject({ secure, httpOnly: true, sameSite: 'lax' });
+  });
+
+  it('rejects production loopback without explicit opt-in and never accepts public HTTP', () => {
+    vi.stubEnv('NODE_ENV', 'production');
+    vi.stubEnv('GOOGLE_OAUTH_ALLOW_LOCAL_HTTP', '0');
+    expect(() => getGoogleConfig()).toThrow('not_configured');
+    vi.stubEnv('GOOGLE_OAUTH_ALLOW_LOCAL_HTTP', '1');
+    vi.stubEnv('APP_URL', 'http://public.example.com');
+    expect(() => getGoogleConfig()).toThrow('not_configured');
   });
 
   it('fails closed when Google credentials or a secure production origin are missing', () => {

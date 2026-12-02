@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { isTransientDatabaseError, readWithRetry, runtimeDatabaseUrl } from '../packages/db/src/resilience';
+import { isTransientDatabaseError, readWithRetry, runtimeDatabaseUrl, useNeonWebSocket } from '../packages/db/src/resilience';
 
 afterEach(() => { vi.useRealTimers(); });
 describe('Database read recovery', () => {
@@ -33,6 +33,16 @@ describe('Database read recovery', () => {
   });
 });
 describe('Neon runtime connection settings', () => {
+  it('defaults to TCP and uses WebSocket only when explicitly selected for Neon', () => {
+    const hostname = 'fixture-pooler.ap-southeast-1.aws.neon.tech';
+    vi.stubEnv('DATABASE_TRANSPORT', undefined);
+    try {
+      expect(useNeonWebSocket(hostname)).toBe(false);
+      expect(useNeonWebSocket(hostname, 'tcp')).toBe(false);
+      expect(useNeonWebSocket(hostname, 'websocket')).toBe(true);
+      expect(useNeonWebSocket('other.example.com', 'websocket')).toBe(false);
+    } finally { vi.unstubAllEnvs(); }
+  });
   it('adds cold-start and pool limits while preserving credentials and SSL', () => {
     const original = new URL('postgresql://fixture:encoded%40password@ep-fixture-pooler.us-east-2.aws.neon.tech/neondb?sslmode=require&channel_binding=require');
     const url = new URL(runtimeDatabaseUrl(original.toString()));

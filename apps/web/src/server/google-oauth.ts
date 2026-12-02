@@ -18,15 +18,20 @@ export class GoogleAuthError extends Error {
 export function getGoogleConfig() {
   const clientId = process.env.GOOGLE_CLIENT_ID?.trim();
   const clientSecret = process.env.GOOGLE_CLIENT_SECRET?.trim();
-  const appUrl = process.env.APP_URL ?? (process.env.NODE_ENV !== 'production' ? 'http://localhost:3000' : '');
+  const appUrl = process.env.APP_URL?.trim() || (process.env.NODE_ENV !== 'production' ? 'http://localhost:3000' : '');
   if (!clientId || !clientSecret || !appUrl) throw new GoogleAuthError('not_configured');
   let url: URL;
   try { url = new URL(appUrl); } catch { throw new GoogleAuthError('not_configured'); }
-  const localHttp = process.env.NODE_ENV !== 'production' && url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  const localHttp = url.protocol === 'http:' && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)
+    && (process.env.NODE_ENV !== 'production' || process.env.GOOGLE_OAUTH_ALLOW_LOCAL_HTTP === '1');
   if ((!localHttp && url.protocol !== 'https:') || url.username || url.password || url.pathname !== '/' || url.search || url.hash) {
     throw new GoogleAuthError('not_configured');
   }
   return { clientId, clientSecret, origin: url.origin, redirectUri: `${url.origin}/api/auth/google/callback` };
+}
+
+export function googleCookieOptions(origin: string, maxAge = GOOGLE_AUTH_TTL_SECONDS) {
+  return { httpOnly: true, secure: origin.startsWith('https://'), sameSite: 'lax' as const, path: GOOGLE_COOKIE_PATH, maxAge };
 }
 
 export function isGoogleAuthConfigured() {

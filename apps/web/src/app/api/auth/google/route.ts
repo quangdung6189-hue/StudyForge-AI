@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { getSessionUser } from '@/server/auth';
-import { GOOGLE_AUTH_TTL_SECONDS, GOOGLE_COOKIE, GOOGLE_COOKIE_PATH, GoogleAuthError, getGoogleConfig, startGoogleAuth } from '@/server/google-oauth';
+import { GOOGLE_COOKIE, GoogleAuthError, getGoogleConfig, googleCookieOptions, startGoogleAuth } from '@/server/google-oauth';
 
 export const runtime = 'nodejs';
 
@@ -15,10 +15,7 @@ export async function GET(request: NextRequest) {
     }
     const { authorization, browserToken } = await startGoogleAuth(user?.id);
     const response = NextResponse.redirect(authorization, 303);
-    response.cookies.set(GOOGLE_COOKIE, browserToken, {
-      httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax',
-      path: GOOGLE_COOKIE_PATH, maxAge: GOOGLE_AUTH_TTL_SECONDS,
-    });
+    response.cookies.set(GOOGLE_COOKIE, browserToken, googleCookieOptions(config.origin));
     response.headers.set('Cache-Control', 'no-store');
     return response;
   } catch (error) {
