@@ -62,36 +62,28 @@ export function toQuestionDTO(q: {
 
 // ==================== DOCUMENTS DAL ====================
 
-export async function listUserDocuments(userId: string, page = 1, limit = 20) {
-  const skip = (page - 1) * limit;
-  const [items, total] = await readWithRetry(() => Promise.all([
-    db.document.findMany({
-      where: { ownerId: userId, NOT: [{ storageKey: { startsWith: 'editor:' } }, { storageKey: { startsWith: 'editor-source:' } }] },
-      orderBy: { createdAt: 'desc' },
-      skip,
-      take: limit,
-      select: {
-        id: true,
-        title: true,
-        fileType: true,
-        size: true,
-        status: true,
-        createdAt: true,
-      },
-    }),
-    db.document.count({ where: { ownerId: userId, NOT: [{ storageKey: { startsWith: 'editor:' } }, { storageKey: { startsWith: 'editor-source:' } }] } }),
-  ]));
+function ownedLibraryDocuments(userId: string) {
+  return { ownerId: userId, NOT: [{ storageKey: { startsWith: 'editor:' } }, { storageKey: { startsWith: 'editor-source:' } }] };
+}
 
-  return {
-    items: items.map(d => ({
-      ...d,
-      status: d.status as DocumentDTO['status'],
-      createdAt: d.createdAt.toISOString(),
-    })),
-    total,
-    page,
-    limit,
-  };
+async function libraryDocumentItems(userId: string, skip: number, take: number): Promise<DocumentDTO[]> {
+  const items = await readWithRetry(() => db.document.findMany({
+    where: ownedLibraryDocuments(userId), orderBy: { createdAt: 'desc' }, skip, take,
+    select: { id: true, title: true, fileType: true, size: true, status: true, createdAt: true },
+  }));
+  return items.map(d => ({ ...d, status: d.status as DocumentDTO['status'], createdAt: d.createdAt.toISOString() }));
+}
+
+export function recentUserDocuments(userId: string, limit: number) {
+  return libraryDocumentItems(userId, 0, limit);
+}
+
+export async function listUserDocuments(userId: string, page = 1, limit = 20) {
+  const [items, total] = await Promise.all([
+    libraryDocumentItems(userId, (page - 1) * limit, limit),
+    readWithRetry(() => db.document.count({ where: ownedLibraryDocuments(userId) })),
+  ]);
+  return { items, total, page, limit };
 }
 
 export async function getOwnedDocument(userId: string, documentId: string) {

@@ -50,11 +50,11 @@ export class AIGateway {
     }
     if (!response.body) throw new AIGatewayError('UPSTREAM', 'AI đang bận. Hãy thử lại sau.');
     const reader = response.body.getReader(), decoder = new TextDecoder();
-    let buffer = '', output = 0, finished = false;
+    let buffer = '', output = 0, finished = false, terminalFrame = false;
     const parse = (frame: string) => {
       const data = frame.split('\n').filter(line => line.startsWith('data:')).map(line => line.slice(5).trimStart()).join('\n');
       if (!data) return '';
-      if (data.trim() === '[DONE]') { finished = true; return ''; }
+      if (data.trim() === '[DONE]') { finished = true; terminalFrame = true; return ''; }
       const event = JSON.parse(data);
       if (event.error) throw new AIGatewayError('UPSTREAM', 'AI đang bận. Hãy thử lại.');
       const content = event.choices?.[0]?.delta?.content;
@@ -68,13 +68,18 @@ export class AIGateway {
         buffer = buffer.replace(/\r\n/g, '\n');
         if (buffer.length > 150000) throw new AIGatewayError('INVALID_OUTPUT', 'Phản hồi AI quá lớn.');
         let end: number;
-        while ((end = buffer.indexOf('\n\n')) >= 0) {
+        while (!terminalFrame && (end = buffer.indexOf('\n\n')) >= 0) {
           const delta = parse(buffer.slice(0, end)); buffer = buffer.slice(end + 2);
           if (delta) { output += delta.length; if (output > 24000) throw new AIGatewayError('INVALID_OUTPUT', 'Câu trả lời quá dài. Hãy chia nhỏ câu hỏi.'); yield delta; }
         }
-        if (done) break;
+        // A complete SSE terminator is enough. Some gateways close the HTTP body later.
+        if (done || terminalFrame) break;
       }
-      if (buffer.trim()) { const delta = parse(buffer); output += delta.length; if (delta) yield delta; }
+      if (!terminalFrame && buffer.trim()) {
+        const delta = parse(buffer); output += delta.length;
+        if (output > 24000) throw new AIGatewayError('INVALID_OUTPUT', 'Câu trả lời quá dài. Hãy chia nhỏ câu hỏi.');
+        if (delta) yield delta;
+      }
       if (!output || !finished) throw new AIGatewayError('UPSTREAM', 'Phản hồi AI chưa hoàn tất. Hãy thử lại.');
     } catch(error) { if (error instanceof AIGatewayError) throw error; throw new AIGatewayError(timeout.aborted ? 'TIMEOUT' : 'UPSTREAM', 'Kết nối AI bị ngắt. Hãy thử lại.'); }
     finally { await reader.cancel().catch(() => {}); reader.releaseLock(); }

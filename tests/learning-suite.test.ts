@@ -19,7 +19,7 @@ import { QuestionSchema, type FullQuestionDTO } from '@studyforge/contracts';
 import { saveQuiz } from '../apps/web/src/server/quiz-save';
 import { publishOwnedQuiz, startQuizAttempt, saveAttemptAnswers, submitQuizAttempt, updateOwnedQuizSettings, getOwnedQuiz } from '../apps/web/src/server/data-access';
 import {
-  checkPracticeAnswer, listAttemptHistory, cardsFromAttempt, listStudyCards, reviewStudyCard, studyStats,
+  checkPracticeAnswer, listAttemptHistory, cardsFromAttempt, listStudyCards, reviewStudyCard, studyStats, studyOverview,
   quizAnalytics, quizAnalyticsCsv, gradingQueue, confirmGrade, createClassroom, joinClassroom, assignQuiz, getClassroom, myAssignments,
   listBankQuestions, updateQuestionMeta, createQuizFromBank,
 } from '../apps/web/src/server/learning';
@@ -151,6 +151,7 @@ describe('Learning suite (isolated SQLite)', () => {
     const stats = await studyStats(student.id);
     expect(stats.streak).toBe(1);
     expect(stats.reviewedToday).toBe(1);
+    expect(await studyOverview(student.id)).toEqual({ due: stats.due, streak: stats.streak });
     await expect(reviewStudyCard(other.id, cards[0].id, 2)).rejects.toMatchObject({ code: 'NOT_FOUND' });
   }, 120000);
 

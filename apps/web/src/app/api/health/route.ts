@@ -28,14 +28,21 @@ function classify(error: unknown): string {
 export async function GET() {
   let phase: 'database' | 'auth' | 'uploads' = 'database';
   try {
-    await readWithRetry(() => db.$queryRaw`SELECT 1`);
-    phase = 'auth';
-    await readWithRetry(() => db.user.findFirst({ select: { id: true, email: true, name: true, role: true, passwordHash: true } }));
-    await readWithRetry(() => db.session.findFirst({ select: { id: true, userId: true, tokenHash: true, expiresAt: true } }));
-    phase = 'uploads';
-    await readWithRetry(() => db.documentFile.findFirst({ select: { documentId: true } }));
-    await readWithRetry(() => db.documentUpload.findFirst({ select: { id: true } }));
-    await readWithRetry(() => db.documentUploadPart.findFirst({ select: { uploadId: true, position: true } }));
+    // These read-only checks have no dependencies. Keep deterministic error priority
+    // (connection, then auth, then uploads), regardless of completion order.
+    const probes = await Promise.allSettled([
+      readWithRetry(() => db.$queryRaw`SELECT 1`),
+      readWithRetry(() => db.user.findFirst({ where: { OR: [{ passwordHash: null }, { passwordHash: { not: null } }] }, select: { id: true, email: true, name: true, role: true } })),
+      readWithRetry(() => db.session.findFirst({ orderBy: { tokenHash: 'asc' }, select: { id: true, userId: true, expiresAt: true } })),
+      readWithRetry(() => db.documentFile.findFirst({ select: { documentId: true } })),
+      readWithRetry(() => db.documentUpload.findFirst({ select: { id: true } })),
+      readWithRetry(() => db.documentUploadPart.findFirst({ select: { uploadId: true, position: true } })),
+    ]);
+    for (const [index, probe] of probes.entries()) {
+      if (probe.status !== 'rejected') continue;
+      phase = index === 0 ? 'database' : index <= 2 ? 'auth' : 'uploads';
+      throw probe.reason;
+    }
     return NextResponse.json({ ok: true, database: 'connected', authSchema: 'available', uploadSchema: 'available', documentStorage: 'database', target: targetFingerprint() }, { headers: { 'Cache-Control': 'no-store' } });
   } catch (error) {
     const internalCode = (error as { code?: string })?.code;

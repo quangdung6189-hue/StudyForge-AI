@@ -376,21 +376,42 @@ export async function addStudyCard(
   return cardDTO(created);
 }
 
+function recentStudyLogs(userId: string, now: Date) {
+  return db.reviewLog.findMany({
+    where: { userId, reviewedAt: { gte: new Date(now.getTime() - 400 * 86_400_000) } },
+    select: { reviewedAt: true }, orderBy: { reviewedAt: 'desc' },
+  });
+}
+
+function studyStreak(logs: { reviewedAt: Date }[], now: Date) {
+  const days = new Set(logs.map(l => dayKey(l.reviewedAt)));
+  let streak = 0, cursor = new Date(now);
+  // Consecutive Vietnam calendar days; allow yesterday if today is still open.
+  if (!days.has(dayKey(cursor))) cursor = new Date(cursor.getTime() - 86_400_000);
+  while (days.has(dayKey(cursor))) { streak++; cursor = new Date(cursor.getTime() - 86_400_000); }
+  return streak;
+}
+
+/** Dashboard only needs counters, not deck names, grouping, or document lookups. */
+export async function studyOverview(userId: string) {
+  const now = new Date();
+  const [due, logs] = await Promise.all([
+    db.reviewCard.count({ where: { userId, dueAt: { lte: now } } }),
+    recentStudyLogs(userId, now),
+  ]);
+  return { due, streak: studyStreak(logs, now) };
+}
+
 export async function studyStats(userId: string) {
   const now = new Date();
   const [decks, dueByDeck, logs] = await Promise.all([
     db.reviewCard.groupBy({ by: ['deck'], where: { userId }, _count: { _all: true } }),
     db.reviewCard.groupBy({ by: ['deck'], where: { userId, dueAt: { lte: now } }, _count: { _all: true } }),
-    db.reviewLog.findMany({ where: { userId, reviewedAt: { gte: new Date(now.getTime() - 400 * 86_400_000) } }, select: { reviewedAt: true }, orderBy: { reviewedAt: 'desc' } }),
+    recentStudyLogs(userId, now),
   ]);
   const total = decks.reduce((sum, d) => sum + d._count._all, 0);
   const due = dueByDeck.reduce((sum, d) => sum + d._count._all, 0);
-  const days = new Set(logs.map(l => dayKey(l.reviewedAt)));
-  // Streak: consecutive VN calendar days with at least one review, ending today (or yesterday if today is still open).
-  let streak = 0;
-  let cursor = new Date(now);
-  if (!days.has(dayKey(cursor))) cursor = new Date(cursor.getTime() - 86_400_000);
-  while (days.has(dayKey(cursor))) { streak++; cursor = new Date(cursor.getTime() - 86_400_000); }
+  const streak = studyStreak(logs, now);
   const today = dayKey(now);
   const reviewedToday = logs.filter(l => dayKey(l.reviewedAt) === today).length;
   if (decks.length === 0) {

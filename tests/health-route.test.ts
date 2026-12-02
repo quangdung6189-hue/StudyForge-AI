@@ -11,6 +11,19 @@ describe('Health distinguishes DB connectivity from missing upload migrations', 
     expect(await response.json()).toMatchObject({ database: 'connected', uploadSchema: 'available', documentStorage: 'database' });
     expect(fixture.file).toHaveBeenCalledWith({ select: { documentId: true } });
   });
+  it('starts independent schema probes before the first read completes', async () => {
+    let release!: () => void;
+    fixture.query.mockReturnValue(new Promise<void>(resolve => { release = resolve; }));
+    const pending = GET();
+    try {
+      expect(fixture.user).toHaveBeenCalled();
+      expect(fixture.session).toHaveBeenCalled();
+      expect(fixture.part).toHaveBeenCalled();
+      expect(fixture.user.mock.calls[0][0].select).not.toHaveProperty('passwordHash');
+      expect(fixture.session.mock.calls[0][0].select).not.toHaveProperty('tokenHash');
+    } finally { release(); }
+    expect((await pending).status).toBe(200);
+  });
   it('reports a missing upload migration without exposing SQL or environment paths', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {});
     try {

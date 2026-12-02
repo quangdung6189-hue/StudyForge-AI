@@ -1,7 +1,8 @@
-import { requireUser } from '@/server/auth';
-import { listUserDocuments, listUserQuizzes } from '@/server/data-access';
+import { redirect } from 'next/navigation';
+import { getSessionUser } from '@/server/auth';
+import { recentUserDocuments, listUserQuizzes } from '@/server/data-access';
 import { LucianDashboard } from '@/components/lucian/LucianDashboard';
-import { myAssignments, studyStats } from '@/server/learning';
+import { myAssignments, studyOverview } from '@/server/learning';
 
 export const dynamic = 'force-dynamic';
 
@@ -17,17 +18,18 @@ function greetingFor(date: Date) {
 }
 
 export default async function DashboardPage() {
-  const user = await requireUser();
-  const [docsData, quizzes, assignments, study] = await Promise.all([
-    listUserDocuments(user.id, 1, 50),
+  const user = await getSessionUser();
+  if (!user) redirect('/sign-in');
+  const [docs, quizzes, assignments, study] = await Promise.all([
+    recentUserDocuments(user.id, 50),
     listUserQuizzes(user.id),
     myAssignments(user.id).catch(() => []),
-    studyStats(user.id).catch(() => null),
+    studyOverview(user.id).catch(() => null),
   ]);
 
   return (
     <LucianDashboard
-      docs={docsData.items}
+      docs={docs}
       quizzes={quizzes}
       greeting={greetingFor(new Date())}
       userName={user.name}

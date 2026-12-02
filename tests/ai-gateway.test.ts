@@ -73,4 +73,18 @@ describe('9Router AI gateway', () => {
     expect(out.join('')).toBe('OK');
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
+  it('finishes streamText on [DONE] without waiting for a lingering upstream socket close', async () => {
+    let canceled = false;
+    const stream = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('data: {"choices":[{"delta":{"content":"Xong"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n'));
+      },
+      cancel() { canceled = true; },
+    });
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(stream)));
+    const out: string[] = [];
+    for await (const text of new AIGateway(config).streamText({ system: 'Help', messages: [{ role: 'user', content: 'Hi' }] })) out.push(text);
+    expect(out.join('')).toBe('Xong');
+    expect(canceled).toBe(true);
+  });
 });
