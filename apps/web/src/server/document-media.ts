@@ -15,6 +15,7 @@ export type DocxMediaResult = {
   images: ExtractedMedia[];
   mediaMap: Record<number, string>;
   ommlLatexCount: number;
+  structuredBlocks?: string[];
 };
 
 const MIME_MAP: Record<string, string> = {
@@ -76,6 +77,32 @@ export async function extractDocxMediaAndMath(buffer: Buffer): Promise<DocxMedia
   const docEntry = zip.file('word/document.xml');
   let imageCounter = 0;
   let ommlLatexCount = 0;
+  const structuredBlocks: string[] = [];
+
+  for (const entry of Object.values(zip.files)) {
+    if (!/^word\/charts\/chart\d+\.xml$/i.test(entry.name)) continue;
+    const chartXml = await entry.async('string');
+    const chartDoc = new DOMParser({ errorHandler: { warning() {}, error() {}, fatalError() {} } }).parseFromString(chartXml, 'application/xml');
+    const rows: string[][] = [];
+    for (const series of Array.from(chartDoc.getElementsByTagName('c:ser'))) {
+      const valueNodes = Array.from(series.getElementsByTagName('c:v')).map(node => node.textContent ?? '').filter(Boolean);
+      const categories = Array.from(series.getElementsByTagName('c:cat')).flatMap(node => Array.from(node.getElementsByTagName('c:v')).map(value => value.textContent ?? ''));
+      const values = Array.from(series.getElementsByTagName('c:val')).flatMap(node => Array.from(node.getElementsByTagName('c:v')).map(value => value.textContent ?? ''));
+      const title = valueNodes[0] ?? 'Dữ liệu';
+      if (categories.length && values.length) {
+        if (!rows.length) rows.push(['Hạng mục', title]);
+        categories.forEach((category, index) => rows.push([category, values[index] ?? '']));
+      }
+    }
+    if (rows.length) structuredBlocks.push(`[[SF_TABLE]]\n${rows.map(row => row.join('\t')).join('\n')}\n[[/SF_TABLE]]`);
+  }
+  for (const entry of Object.values(zip.files)) {
+    if (!/^word\/diagrams\/data\d+\.xml$/i.test(entry.name)) continue;
+    const diagramXml = await entry.async('string');
+    const diagramDoc = new DOMParser({ errorHandler: { warning() {}, error() {}, fatalError() {} } }).parseFromString(diagramXml, 'application/xml');
+    const texts = Array.from(diagramDoc.getElementsByTagName('a:t')).map(node => (node.textContent ?? '').trim()).filter(Boolean);
+    if (texts.length) structuredBlocks.push(`[[SF_TABLE]]\n${texts.map(text => `${text}\t`).join('\n')}\n[[/SF_TABLE]]`);
+  }
 
   if (docEntry) {
     const docXml = await docEntry.async('string');
@@ -150,5 +177,5 @@ export async function extractDocxMediaAndMath(buffer: Buffer): Promise<DocxMedia
     }
   }
 
-  return { images, mediaMap, ommlLatexCount };
+  return { images, mediaMap, ommlLatexCount, ...(structuredBlocks.length ? { structuredBlocks } : {}) };
 }

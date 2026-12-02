@@ -92,7 +92,9 @@ export async function extractDocumentContent(buffer: Buffer, fileType: string, f
       const parsed = documentHtmlToText(result.value);
       mediaMap = { ...mediaResult.mediaMap, ...parsed.mediaMap, ...docxMediaMap };
       const formatted = await readDocxAnswerMarks(buffer, parsed.text);
-      pages = [formatted.rawText]; answerMarks = formatted.evidence; warnings.push(...formatted.warnings);
+      const structured = mediaResult.structuredBlocks?.length ? `\n\n${mediaResult.structuredBlocks.join('\n\n')}` : '';
+      pages = [`${formatted.rawText}${structured}`]; answerMarks = formatted.evidence; warnings.push(...formatted.warnings);
+      if (mediaResult.structuredBlocks?.length) warnings.push(`Đã dựng lại ${mediaResult.structuredBlocks.length} bảng/biểu đồ DOCX thành bảng dữ liệu; hãy đối chiếu vị trí với file gốc.`);
       if (parsed.hasImages || Object.keys(mediaMap).length > 0) warnings.push('DOCX có hình ảnh/sơ đồ; các hình ảnh đã được trích xuất để hiển thị trực tiếp.');
       if (mediaResult.ommlLatexCount > 0) warnings.push(`Đã nhận diện ${mediaResult.ommlLatexCount} công thức toán học OpenXML Math và sẵn sàng chuẩn hóa.`);
       if (result.messages.length) warnings.push('Một số định dạng DOCX cần đối chiếu bản gốc (công thức, hình hoặc bố cục đặc biệt).');

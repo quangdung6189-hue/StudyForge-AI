@@ -5,6 +5,7 @@ export type AnswerMarkEvidence = { text: string; mark: 'underline' | 'color' | '
 const elements = (node: Document | Element, tag: string): Element[] => Array.from(node.getElementsByTagName(tag));
 const val = (node: Element | undefined, tag: string) => node ? elements(node, tag)[0]?.getAttribute('w:val') ?? '' : '';
 const compact = (value: string) => value.normalize('NFC').replace(/\s+/g, ' ').trim();
+const isRed = (value: string) => /^(?:FF0000|C00000|CC0000|E00000|E11D48|D32F2F|B91C1C|DC2626|RED|ACCENT2)$/i.test(value.replace(/^THEME:/, ''));
 
 /** Validate ZIP expansion before Mammoth allocates any XML, media or embedded payloads. */
 export async function validateDocxArchive(buffer: Buffer): Promise<void> {
@@ -72,9 +73,15 @@ export async function readDocxAnswerMarks(buffer: Buffer, rawText: string): Prom
   const backgroundColors = new Set(paragraphs.filter(paragraph => !/^\*?[A-Ha-h][.)]\s+/u.test(paragraph.text) && !/^\*?(?:phần|nhóm|mục|chương|[ivx]+[.)])/iu.test(paragraph.text)).flatMap(paragraph => paragraph.runs.filter(run => run.text.trim()).map(run => run.color || 'AUTO')));
   const hasReliableBaseline = backgroundColors.size === 1;
   const evidence: AnswerMarkEvidence[] = [];
+  let inExplanation = false;
   for (const paragraph of paragraphs) {
+    if (/^(?:Lời giải|Bài giải|Giải thích|Hướng dẫn giải|Gợi ý)\b/i.test(paragraph.text)) {
+      inExplanation = true;
+      continue;
+    }
     // Only an option paragraph (A. B. C. D. or true/false a) b) c) d)) may supply an answer mark, never a colored heading or A) stem sub-item.
     const option = paragraph.text.match(/^\*?(?:([A-H])\*?\.|([a-h])\))\s+(.+)$/u); if (!option) continue;
+    if (inExplanation && !/^\*?(?:[A-H])\*?\.\s+/u.test(paragraph.text)) continue;
     const inlineOptions = [...paragraph.text.matchAll(/(?:^|\s+)\*?(?:[A-H]\*?\.|[a-h]\))\s+/gu)].length > 1;
     const nonempty = paragraph.runs.filter(run => run.text.trim());
     const labelRuns: typeof nonempty = []; let labelText = '';
@@ -83,7 +90,7 @@ export async function readDocxAnswerMarks(buffer: Buffer, rawText: string): Prom
     const underlinedLabel = isStrictLabel && labelRuns.every(run => !['', 'none', '0', 'false'].includes(run.underline));
     const highlightedLabel = isStrictLabel && labelRuns.every(run => Boolean(run.highlight && !['none', 'white'].includes(run.highlight)));
     const totalTextLength = Math.max(1, paragraph.text.replace(/\s/g, '').length);
-    const markedRuns = nonempty.filter(run => run.color && run.color !== 'AUTO' && run.color !== primary && !['000000', 'FFFFFF'].includes(run.color));
+    const markedRuns = nonempty.filter(run => run.color && (isRed(run.color) || (run.color !== 'AUTO' && run.color !== primary && !['000000', 'FFFFFF'].includes(run.color))));
     const highlighted = nonempty.filter(run => run.highlight && !['none', 'white'].includes(run.highlight));
     const underlinedRuns = nonempty.filter(run => run.underline && !['', 'none', '0', 'false'].includes(run.underline));
     const coveredColor = markedRuns.reduce((sum, run) => sum + run.text.replace(/\s/g, '').length, 0) / totalTextLength;
@@ -96,7 +103,8 @@ export async function readDocxAnswerMarks(buffer: Buffer, rawText: string): Prom
     else if (competing) evidence.push({ text: paragraph.text, mark: 'highlight', value: 'mixed-marks', paragraph: paragraph.index, confidence: 'verify' });
     else if (underlinedLabel) evidence.push({ text: paragraph.text, mark: 'underline', value: 'option-label', paragraph: paragraph.index, confidence: 'clear' });
     else if (underlinedWhole && !markedRuns.length && !highlighted.length) evidence.push({ text: paragraph.text, mark: 'underline', value: 'option-whole', paragraph: paragraph.index, confidence: 'clear' });
-    else if (hasReliableBaseline && coveredColor > 0.8 && markedRuns.every(run => /^[\dA-F]{6}$/.test(run.color)) && new Set(markedRuns.map(run => run.color)).size === 1) evidence.push({ text: paragraph.text, mark: 'color', value: markedRuns[0].color, paragraph: paragraph.index, confidence: 'clear' });
+    else if (markedRuns.some(run => isRed(run.color)) && coveredColor > 0.8) evidence.push({ text: paragraph.text, mark: 'color', value: markedRuns.find(run => isRed(run.color))!.color, paragraph: paragraph.index, confidence: 'clear' });
+    else if (hasReliableBaseline && coveredColor > 0.8 && markedRuns.every(run => /^[\dA-F]{6}$/i.test(run.color)) && new Set(markedRuns.map(run => run.color)).size === 1) evidence.push({ text: paragraph.text, mark: 'color', value: markedRuns[0].color, paragraph: paragraph.index, confidence: 'clear' });
     else if (highlightedLabel) evidence.push({ text: paragraph.text, mark: 'highlight', value: highlighted[0]?.highlight || 'label', paragraph: paragraph.index, confidence: 'clear' });
     else if (highlightedWhole && !markedRuns.length && !underlinedRuns.length) evidence.push({ text: paragraph.text, mark: 'highlight', value: highlighted[0]?.highlight || 'whole', paragraph: paragraph.index, confidence: 'clear' });
     else if (markedRuns.length || highlighted.length || underlinedRuns.length) evidence.push({ text: paragraph.text, mark: highlighted.length ? 'highlight' : markedRuns.length ? 'color' : 'underline', value: highlighted[0]?.highlight || markedRuns[0]?.color || 'partial', paragraph: paragraph.index, confidence: 'verify' });

@@ -28,6 +28,7 @@ Quy tắc bất biến: **Tuyệt đối không tự bịa đáp án, không b�
   - Xung đột nhiều kiểu đánh dấu trong cùng câu -> hạ mức về `confidence: 'verify'` (`[Cần xác minh]`).
 - **Hình ảnh trong DOCX**:
   - Khi gặp thẻ `<img>` trong HTML từ Mammoth: chèn placeholder `[Hình N]` hoặc `[Hình N: alt text]` vào đúng vị trí nội dòng trong text; track `imageCount`.
+- DOCX chart/SmartArt phải được tuyến tính hóa thành bảng/list có cấu trúc, không để nhãn trục và số liệu tự do chồng lên nhau. Nếu package không chứa dữ liệu chart, giữ placeholder và cảnh báo đối chiếu, không đoán số.
 - **Bảng trong DOCX**:
   - Giữ ranh giới `table / row / cell`, kể cả ô trống và thứ tự cột; ô trống ở cột Đúng/Sai không được dồn sang trái.
   - Bảng dữ kiện nằm trong câu hỏi phải ở lại đúng vị trí câu cha, không biến thành bảng đáp án chỉ vì có chữ A/B/C/D hoặc số thứ tự.
@@ -42,6 +43,11 @@ Quy tắc bất biến: **Tuyệt đối không tự bịa đáp án, không b�
   - Phân trang đúng giúp gán chính xác thuộc tính `pageNumber` cho từng câu hỏi để phục vụ việc đối chiếu bản gốc.
 - Đối với PDF scan hoặc vùng không thể trích xuất văn bản: chuyển sang OCR fallback có giới hạn thời gian và kích thước, cảnh báo vùng nhận dạng khó.
 - Với bảng PDF/OCR: giữ hàng, cột, ô rỗng và tiêu đề. Nếu thứ tự đọc cột không chắc chắn, không tự ghép theo ngữ nghĩa; đánh dấu cần đối chiếu bản gốc.
+
+### 1.3 Màu đỏ và vùng giải thích
+- Font đỏ/highlight đỏ trên phương án A–H là bằng chứng đáp án đúng khi màu đỏ nhất quán.
+- Font đỏ trong vùng bắt đầu bằng `Lời giải`, `Giải thích`, `Bài giải` hoặc `Hướng dẫn giải` là nội dung giải thích, không phải khóa đáp án. Giữ trong `explanation`.
+- Mâu thuẫn màu hoặc nhiều phương án đỏ: trạng thái cần xác minh; không tự chốt đáp án.
 
 ### 1.4 Phân ranh giới đáp án và lời giải
 - `Đáp án`, `Đáp số`, `Trả lời`, `Key`, `Đ/A` mở vùng khóa trả lời; chỉ lấy giá trị đáp án, không nuốt các dòng `Lời giải`/`Giải thích` theo sau.
